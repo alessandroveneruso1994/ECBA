@@ -10,7 +10,7 @@
  * Le icone restano cache-first: non cambiano mai e non vale la pena
  * rifetcharle a ogni avvio.
  */
-var CACHE = 'ecba-trainer-v5';
+var CACHE = 'ecba-trainer-v6';
 
 var ASSETS = [
   './',
@@ -22,6 +22,16 @@ var ASSETS = [
   './data/blueprint.js',
   './data/questions.js',
   './data/topics.js',
+  // La mappa concettuale: le due versioni impaginate e i loro font. I PDF non
+  // sono qui, per non scaricare quasi un megabyte a ogni installazione: entrano in
+  // cache la prima volta che si aprono.
+  './data/concept-map/it.html',
+  './data/concept-map/en.html',
+  './data/concept-map/fonts.css',
+  './data/concept-map/fonts/inter-400.woff2',
+  './data/concept-map/fonts/inter-600.woff2',
+  './data/concept-map/fonts/inter-700.woff2',
+  './data/concept-map/fonts/inter-800.woff2',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

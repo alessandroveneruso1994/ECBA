@@ -16,6 +16,7 @@ Funziona offline e si installa sulla home screen come un'app.
 | **Le 29 competenze** | Il capitolo 9 del BABOK. Test da 10 domande, per gruppo di competenze o per singola competenza. |
 | **Ripasso errori** | Ripropone solo le domande sbagliate o segnalate, le più sbagliate per prime. Attinge da tutte le sezioni. |
 | **Blueprint & progressi** | Domini e pesi, le 20 tecniche e le 29 competenze valutate, storico e statistiche per dominio. Contiene anche il pulsante per **azzerare tutti i risultati** e ripartire da zero. |
+| **Mappa concettuale** | Le due pagine della mappa: concetti del BACCM, mindset, competenze, tecniche, domini e task, con le relazioni fra loro. In italiano o in inglese, con lo zoom (pizzico, doppio tocco, + e −) e il link al PDF. Funziona anche offline. |
 
 Al termine di ogni sessione il report mostra il risultato per dominio e per **activity
 statement**: non solo "sei debole su Need", ma "sei debole su 5.3 — confrontare i bisogni
@@ -110,7 +111,9 @@ ufficiale del task o della tecnica, che le spiegazioni non affermino che cosa l'
 chieda "spesso" (IIBA non pubblica il question bank) e che la lunghezza delle opzioni non
 tradisca la risposta. Il secondo serve l'app via HTTP e completa simulazioni intere per
 verificare il punteggio, la ripresa delle sessioni, il ripasso, l'azzeramento, il timer,
-l'uso offline e la resa su telefono.
+l'uso offline e la resa su telefono. Sulla mappa concettuale controlla anche che ogni
+riquadro abbia l'altezza misurata quando la mappa è stata generata, cioè che il testo
+vada a capo negli stessi punti, oltre a zoom, pizzico, lingua e uso offline.
 
 ## Struttura del progetto
 
@@ -123,6 +126,7 @@ js/app.js                  routing, rendering, eventi
 data/blueprint.js          domini, pesi, activity statement, tecniche, competenze
 data/questions.js          pool della simulazione, per dominio
 data/topics.js             pool delle sezioni tecniche e competenze, per riferimento BABOK
+data/concept-map/          mappa concettuale per l'app, generata da docs/concept-map/src/build.js
 sw.js                      service worker, cache offline
 tests/validate-data.js     controlli sui dati e sul motore
 tests/e2e.js               test nel browser

@@ -463,6 +463,98 @@ main { max-width: 780px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
 
 .empty-state { text-align: center; padding: 2rem 1rem; color: var(--muted); }
 
+/* ---------- Mappa concettuale ----------
+   La vista occupa tutto lo schermo sotto la barra: la mappa scorre e si
+   ingrandisce dentro il riquadro, mentre la pagina resta ferma. */
+main.map-mode { max-width: none; padding: 0; }
+.map-view {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  top: 56px;                 /* aggiornato da app.js sull'altezza reale della barra */
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+}
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .6rem;
+  padding: .55rem max(.75rem, env(safe-area-inset-left)) .55rem max(.75rem, env(safe-area-inset-right));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.seg-btn {
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  min-width: 2.5rem;
+  padding: .4rem .7rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.seg-btn + .seg-btn { border-left: 1px solid var(--border); }
+.seg-btn:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--surface-2); }
+.seg-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.seg-btn:disabled { opacity: .4; cursor: not-allowed; }
+.seg-link {
+  font-size: .85rem;
+  font-weight: 600;
+  padding: .4rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--accent);
+  text-decoration: none;
+  background: var(--surface);
+}
+.seg-link:hover { background: var(--surface-2); }
+.map-viewport {
+  position: relative;        /* riferimento di offsetLeft/offsetTop del foglio */
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  /* Il pizzico lo gestisce app.js: il browser scorre soltanto. */
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+  cursor: grab;
+}
+.map-viewport.dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.map-canvas { position: relative; margin: 0 auto; }
+.map-host { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.map-status {
+  position: absolute;
+  left: 0; right: 0; top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+.map-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: .4rem .9rem;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, .84);
+  color: #fff;
+  font-size: .8rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+.map-hint.show { animation: map-hint 5.5s ease forwards; }
+@keyframes map-hint {
+  0%, 100% { opacity: 0; }
+  8%, 75% { opacity: 1; }
+}
+
 @media (max-width: 520px) {
   .quiz-nav { flex-direction: column-reverse; }
   .quiz-nav .btn { width: 100%; }

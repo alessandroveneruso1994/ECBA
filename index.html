@@ -83,6 +83,11 @@
         <strong>Blueprint &amp; progressi</strong>
         <span class="muted small">Domini, pesi, tecniche e competenze. Le tue statistiche, e il pulsante per azzerarle.</span>
       </button>
+      <button class="mode-card" data-mode="map">
+        <span class="mode-icon">⬡</span>
+        <strong>Mappa concettuale</strong>
+        <span class="muted small">Tutti i nomi e le relazioni su due pagine: BACCM, mindset, competenze, tecniche, domini e task. In italiano e in inglese.</span>
+      </button>
     </div>
 
     <div class="card" id="coverage-card">
@@ -238,6 +243,33 @@
       <div id="reset-summary" class="reset-summary"></div>
       <button class="btn danger" id="btn-reset-stats">Azzera tutti i risultati</button>
     </div>
+  </section>
+</template>
+
+<!-- ===================== MAPPA CONCETTUALE ===================== -->
+<template id="tpl-map">
+  <section class="map-view">
+    <div class="map-toolbar">
+      <div class="seg" role="group" aria-label="Lingua della mappa">
+        <button class="seg-btn" data-lang="it" aria-pressed="false" aria-label="Mappa in italiano">IT</button>
+        <button class="seg-btn" data-lang="en" aria-pressed="false" aria-label="Mappa in inglese">EN</button>
+      </div>
+      <div class="seg" role="group" aria-label="Vai alla pagina">
+        <button class="seg-btn" data-page="0" aria-pressed="false">1 · Concetti</button>
+        <button class="seg-btn" data-page="1" aria-pressed="false">2 · Domini e task</button>
+      </div>
+      <div class="seg" role="group" aria-label="Zoom">
+        <button class="seg-btn" id="map-zoom-out" aria-label="Riduci">−</button>
+        <button class="seg-btn" id="map-zoom-fit">Adatta</button>
+        <button class="seg-btn" id="map-zoom-in" aria-label="Ingrandisci">+</button>
+      </div>
+      <a class="seg-link" id="map-pdf" target="_blank" rel="noopener">PDF</a>
+    </div>
+    <div class="map-viewport" id="map-viewport" tabindex="-1">
+      <div class="map-canvas" id="map-canvas"><div class="map-host" id="map-host"></div></div>
+    </div>
+    <p class="map-status" id="map-status" hidden></p>
+    <p class="map-hint" id="map-hint" aria-hidden="true"></p>
   </section>
 </template>
 

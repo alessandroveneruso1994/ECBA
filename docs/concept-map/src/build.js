@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Genera la mappa concettuale ECBA in PDF, in italiano e in inglese.
+ * Genera la mappa concettuale ECBA, in italiano e in inglese: i PDF in
+ * docs/concept-map/ e la versione per l'app in data/concept-map/.
  *
  *   node docs/concept-map/src/build.js              # le due lingue
  *   node docs/concept-map/src/build.js it           # una sola lingua
@@ -11,7 +12,18 @@
  * l'impaginazione, a partire dai bordi reali dei riquadri. Prima della stampa un
  * controllo cerca riquadri sovrapposti, etichette che coprono testo o altre
  * frecce, frecce che passano sotto un riquadro e contenuti che escono dal foglio:
- * se trova un errore la generazione si ferma e il PDF non viene scritto.
+ * se trova un errore la generazione si ferma e non scrive nulla.
+ *
+ * Per l'app la pagina già impaginata viene salvata così com'è, con le posizioni
+ * congelate: l'app la mostra senza ricalcolare nulla. Perché il testo vada a
+ * capo negli stessi punti su ogni dispositivo servono due accorgimenti:
+ * - PDF e app usano gli stessi file di Inter (data/concept-map/fonts, ricavati
+ *   con subset-fonts.py), non il font installato sul sistema;
+ * - le pagine si impaginano con zoom 1,25. Sotto i 10 px Chromium su Linux
+ *   restringe le larghezze dei caratteri di qualche decimo di punto percentuale,
+ *   mentre Safari e Chrome sui telefoni usano quelle esatte; con lo zoom anche
+ *   il testo più piccolo (8,2 px) supera i 10 px e le misure coincidono. Il PDF
+ *   si stampa in scala 0,8, quindi resta identico.
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,9 +31,24 @@ const { chromium } = require('playwright');
 const content = require('./content');
 
 const OUT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../../..');
+const APP_DIR = path.join(ROOT, 'data/concept-map');
+const FONT_DIR = path.join(APP_DIR, 'fonts');
 const FILES = { it: 'ECBA - Mappa concettuale.pdf', en: 'ECBA - Concept Map.pdf' };
 const W = 1587;
 const H = 1122;
+const Z = 1.25;
+const FONT_FAMILY = 'ECBA Map Inter';
+const FONT_WEIGHTS = [400, 600, 700, 800];
+
+/** Le regole @font-face; `url` dà l'indirizzo del file di ciascun peso. */
+function fontFaces(url) {
+  return FONT_WEIGHTS.map(function (w) {
+    return "@font-face { font-family: '" + FONT_FAMILY + "'; font-style: normal; font-weight: " + w +
+      "; font-display: block; src: url(" + url(w) + ") format('woff2'); }";
+  }).join('\n');
+}
+const fontFile = function (w) { return path.join(FONT_DIR, 'inter-' + w + '.woff2'); };
 
 const esc = function (s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -89,7 +116,7 @@ function page1(d, L) {
     '<span><b class="fr">①–⑥</b> ' + esc(L.frontsLegend) + '</span></div>');
 
   // ---- Colonna A: business analysis, BACCM, requisiti e design -------------
-  add({ id: 'ba', k: 'k-d1', x: A, y: 78, w: AW, title: esc(L.ba), badge: badge(1, '1.1'),
+  add({ id: 'ba', k: 'k-d1 ba', x: A, y: 78, w: AW, title: esc(L.ba), badge: badge(1, '1.1'),
     body: '<p class="lead">' + esc(d.baDef) + '</p><p class="note">' + esc(L.baNotes.join(' · ')) + '</p>' });
 
   add({ id: 'values', k: 'k-d2', x: A + 98, below: 'ba:12', w: AW - 98, title: esc(L.sharedValues), badge: badge(2, '2.2'),
@@ -331,19 +358,34 @@ function page2(d, L) {
 // Stile
 // ---------------------------------------------------------------------------
 
-const CSS = `
-@page { size: 420mm 297mm; margin: 0; }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
+/**
+ * Stile della mappa. Ogni regola vale dentro .cmap (vedi scopeCss): nel PDF
+ * .cmap avvolge le due pagine, nell'app le avvolge dentro uno shadow root.
+ * Proprietà ereditate come font e colore sono fissate qui, così la mappa non
+ * prende nulla dalla pagina che la ospita.
+ */
+const CSS_ROOT = `
+.cmap {
   --ink: #0f172a; --text: #1e293b; --muted: #5b6577; --rule: #dfe4ec;
   --d1: #2563eb; --d2: #0f8a7e; --d3: #c2410c; --dx: #1e3a8a; --comp: #7c3aed; --tech: #047857;
   --k3: #4f46e5; --k4: #0e7490; --k5: #a16207; --k6: #be123c; --k7: #7e22ce; --k8: #15803d;
+  font-family: '${FONT_FAMILY}', sans-serif; font-size: 9.4px; line-height: 1.3; font-weight: 400; font-style: normal;
+  font-feature-settings: 'cv11' 1; font-synthesis: none; color: var(--text); text-align: left; letter-spacing: normal;
+  -webkit-text-size-adjust: none; text-size-adjust: none; -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-html, body { background: #fff; }
-body { font-family: 'Inter', 'DejaVu Sans', sans-serif; color: var(--text); font-size: 9.4px; line-height: 1.3;
-  -webkit-print-color-adjust: exact; print-color-adjust: exact; font-feature-settings: 'cv11' 1; }
-.page { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; break-after: page; background: #fff; }
-.page:last-child { break-after: auto; }
+.cmap, .cmap * { box-sizing: border-box; margin: 0; padding: 0; }
+`;
+
+/** Solo per il PDF: formato del foglio e salto pagina. */
+const CSS_PRINT = `
+@page { size: 420mm 297mm; margin: 0; }
+html, body { margin: 0; padding: 0; background: #fff; }
+.cmap .page { break-after: page; }
+.cmap .page:last-child { break-after: auto; }
+`;
+
+const CSS = `
+.page { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; background: #fff; zoom: ${Z}; }
 svg.edges { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; z-index: 2; overflow: visible; }
 .hdr { position: absolute; left: 22px; top: 14px; width: 1000px; }
 .kicker { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -394,7 +436,7 @@ p.note { font-size: 8.6px; color: var(--muted); margin-top: 3px; }
 .rows .r span { flex: 1; font-size: 8.7px; color: var(--text); }
 .rows .r em { flex: none; font-style: normal; font-size: 8.4px; font-weight: 650; color: var(--comp); }
 .rows .r.col { display: block; } .rows .r.col b { display: block; width: auto; } .rows .r.col span { display: block; color: var(--muted); }
-#ba p.note { margin-top: 2px; }
+.ba p.note { margin-top: 2px; }
 .kv { font-size: 9px; padding: 1px 0; } .kv .k { font-weight: 650; color: var(--muted); }
 .ol { padding-left: 15px; } .ol li { padding: 1px 0; font-weight: 600; color: var(--ink); font-size: 9.4px; }
 .fronts { list-style: none; margin-top: 2px; } .fronts li { padding: .5px 0; font-size: 9.3px; } .fronts b { color: var(--d2); font-size: 10.5px; }
@@ -414,11 +456,10 @@ path.e-x { stroke: var(--dx); }
 path.e-rel { stroke: var(--dx); stroke-dasharray: 3 2.5; }
 path.e-d1 { stroke: var(--d1); } path.e-d2 { stroke: var(--d2); } path.e-d3 { stroke: var(--d3); }
 path.e-front { stroke: var(--d2); stroke-width: 1.6; }
-path.mk { fill: #475569; stroke: none !important; }
-path.mk.e-x, path.mk.e-rel { fill: var(--dx); } path.mk.e-d1 { fill: var(--d1); }
-path.mk.e-d2, path.mk.e-front { fill: var(--d2); } path.mk.e-d3 { fill: var(--d3); }
+path.ah { fill: #475569; stroke: none; }
+path.ah-x, path.ah-rel { fill: var(--dx); } path.ah-d1 { fill: var(--d1); }
+path.ah-d2, path.ah-front { fill: var(--d2); } path.ah-d3 { fill: var(--d3); }
 
-/* pagina 2 */
 .l2 { width: 560px; }
 .l2 .rc { margin: 0; }
 .p2body { position: absolute; left: 22px; right: 22px; top: 76px; bottom: 26px; display: flex; flex-direction: column; gap: 9px; }
@@ -470,18 +511,33 @@ path.mk.e-d2, path.mk.e-front { fill: var(--d2); } path.mk.e-d3 { fill: var(--d3
 .oref { display: inline-flex; align-items: center; gap: 3px; }
 `;
 
+/** Prefissa ogni selettore con .cmap: lo stile non tocca nulla fuori dalla mappa. */
+function scopeCss(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\})(\s*)([^{}]+?)\s*\{/g, function (m, close, ws, sel) {
+    return close + ws + sel.split(',').map(function (x) { return '.cmap ' + x.trim(); }).join(', ') + ' {';
+  });
+}
+const MAP_CSS = CSS_ROOT + scopeCss(CSS);
+
 // ---------------------------------------------------------------------------
 // Frecce e controllo dell'impaginazione (eseguiti nel browser)
 // ---------------------------------------------------------------------------
 
-function inPage(EDGES) {
+function inPage(args) {
+  const EDGES = args.edges;
+  const Z = args.zoom;
+  const W = args.w;
+  const H = args.h;
   const issues = [];
+  const r2 = function (v) { return Math.round(v * 100) / 100; };
   const pages = Array.from(document.querySelectorAll('.page'));
   pages.forEach(function (pg) {
+    // Le pagine sono impaginate con zoom: getBoundingClientRect dà misure
+    // ingrandite, mentre stili e SVG lavorano in px della pagina.
     const P = pg.getBoundingClientRect();
     const rect = function (el) {
       const r = el.getBoundingClientRect();
-      return { x: r.left - P.left, y: r.top - P.top, w: r.width, h: r.height };
+      return { x: (r.left - P.left) / Z, y: (r.top - P.top) / Z, w: r.width / Z, h: r.height / Z };
     };
     const byId = function (id) {
       const el = document.getElementById(id);
@@ -500,23 +556,35 @@ function inPage(EDGES) {
       if (el.dataset.at) {
         const at = el.dataset.at.split(',');
         const r = rect(byId(at[0]));
-        el.style.left = (r.x + Number(at[1])) + 'px';
-        el.style.top = (r.y + Number(at[2])) + 'px';
+        el.style.left = r2(r.x + Number(at[1])) + 'px';
+        el.style.top = r2(r.y + Number(at[2])) + 'px';
       }
       if (el.dataset.below) {
         const spec = el.dataset.below.split(':');
         const bottom = Math.max.apply(null, spec[0].split(' ').map(function (id) { const r = rect(byId(id)); return r.y + r.h; }));
-        el.style.top = (bottom + Number(spec[1])) + 'px';
+        el.style.top = r2(bottom + Number(spec[1])) + 'px';
       }
     });
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'edges');
-    svg.setAttribute('viewBox', '0 0 ' + P.width + ' ' + P.height);
-    svg.innerHTML = '<defs>' + ['e', 'e-x', 'e-rel', 'e-d1', 'e-d2', 'e-d3', 'e-front'].map(function (c) {
-      return '<marker id="m-' + pg.id + '-' + c + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" markerUnits="userSpaceOnUse" orient="auto-start-reverse">' +
-        '<path d="M0,0.8 L10,5 L0,9.2 z" class="mk ' + c + '"/></marker>';
-    }).join('') + '</defs>';
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     pg.appendChild(svg);
+    // Punte disegnate come triangoli e non come marker: i marker si richiamano
+    // per id, e dentro uno shadow root non tutti i browser li risolvono.
+    const head = function (tip, from, cls) {
+      const dx = tip[0] - from[0];
+      const dy = tip[1] - from[1];
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d;
+      const uy = dy / d;
+      const bx = tip[0] - ux * 7.5;
+      const by = tip[1] - uy * 7.5;
+      const ah = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      ah.setAttribute('d', 'M' + r2(tip[0]) + ',' + r2(tip[1]) + ' L' + r2(bx - uy * 3.15) + ',' + r2(by + ux * 3.15) +
+        ' L' + r2(bx + uy * 3.15) + ',' + r2(by - ux * 3.15) + ' z');
+      ah.setAttribute('class', 'ah ah-' + cls.replace(/^e-?/, ''));
+      svg.appendChild(ah);
+    };
 
     const drawn = [];
     (EDGES[pg.id] || []).forEach(function (e, k) {
@@ -532,7 +600,7 @@ function inPage(EDGES) {
       });
       pts.push(b);
       // Spigoli arrotondati sulle spezzate.
-      let dstr = 'M' + pts[0][0] + ',' + pts[0][1];
+      let dstr = 'M' + r2(pts[0][0]) + ',' + r2(pts[0][1]);
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i];
         if (i < pts.length - 1) {
@@ -543,17 +611,16 @@ function inPage(EDGES) {
           const r = Math.min(7, d1 / 2, d2 / 2);
           const s = [p[0] - (p[0] - q[0]) * r / d1, p[1] - (p[1] - q[1]) * r / d1];
           const t = [p[0] + (n[0] - p[0]) * r / d2, p[1] + (n[1] - p[1]) * r / d2];
-          dstr += ' L' + s[0] + ',' + s[1] + ' Q' + p[0] + ',' + p[1] + ' ' + t[0] + ',' + t[1];
-        } else dstr += ' L' + p[0] + ',' + p[1];
+          dstr += ' L' + r2(s[0]) + ',' + r2(s[1]) + ' Q' + r2(p[0]) + ',' + r2(p[1]) + ' ' + r2(t[0]) + ',' + r2(t[1]);
+        } else dstr += ' L' + r2(p[0]) + ',' + r2(p[1]);
       }
       const cls = e.cls || 'e';
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', dstr);
       path.setAttribute('class', 'e ' + cls);
-      const marker = 'url(#m-' + pg.id + '-' + cls + ')';
-      if (e.arrow !== 'none') path.setAttribute('marker-end', marker);
-      if (e.arrow === 'both') path.setAttribute('marker-start', marker);
       svg.appendChild(path);
+      if (e.arrow !== 'none') head(pts[pts.length - 1], pts[pts.length - 2], cls);
+      if (e.arrow === 'both') head(pts[0], pts[1], cls);
       const len = path.getTotalLength();
       const samples = [];
       for (let s = 0; s <= len; s += 3) { const p = path.getPointAtLength(s); samples.push([p.x, p.y]); }
@@ -567,17 +634,16 @@ function inPage(EDGES) {
         if (e.lw) lab.style.maxWidth = e.lw + 'px';
         else lab.style.whiteSpace = 'nowrap';
         pg.appendChild(lab);
-        const lw = lab.offsetWidth;
-        const lh = lab.offsetHeight;
-        let x = p.x - lw / 2;
-        let y = p.y - lh / 2;
-        if (e.pos === 'above') y = p.y - lh - 2;
+        const lr = rect(lab);
+        let x = p.x - lr.w / 2;
+        let y = p.y - lr.h / 2;
+        if (e.pos === 'above') y = p.y - lr.h - 2;
         if (e.pos === 'below') y = p.y + 2;
-        if (e.pos === 'left') x = p.x - lw - 4;
+        if (e.pos === 'left') x = p.x - lr.w - 4;
         if (e.pos === 'right') x = p.x + 4;
         if (e.off) { x += e.off[0]; y += e.off[1]; }
-        lab.style.left = x + 'px';
-        lab.style.top = y + 'px';
+        lab.style.left = r2(x) + 'px';
+        lab.style.top = r2(y) + 'px';
         rec.label = lab;
       }
     });
@@ -593,7 +659,7 @@ function inPage(EDGES) {
     const say = function (msg) { issues.push(pg.id + ': ' + msg); };
     const all = solids.concat(frames, labels);
     all.forEach(function (s) {
-      if (s.r.x < 12 || s.r.y < 8 || s.r.x + s.r.w > P.width - 12 || s.r.y + s.r.h > P.height - 22) say('fuori dal foglio: ' + s.id + ' ' + JSON.stringify(s.r));
+      if (s.r.x < 12 || s.r.y < 8 || s.r.x + s.r.w > W - 12 || s.r.y + s.r.h > H - 22) say('fuori dal foglio: ' + s.id + ' ' + JSON.stringify(s.r));
     });
     for (let i = 0; i < solids.length; i++) {
       for (let j = i + 1; j < solids.length; j++) {
@@ -635,8 +701,32 @@ function inPage(EDGES) {
     pg.querySelectorAll('.box, .node, .kacol, .dcard, .p2body').forEach(function (el) {
       if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) say('contenuto tagliato in ' + (el.id || el.className));
     });
+    // Altezze di riferimento: l'app le confronta con quelle che ottiene lei,
+    // per accorgersi se il testo andasse a capo in punti diversi.
+    pg.querySelectorAll('.box, .node, .frame, .dcard, .kacol, .elabel').forEach(function (el) {
+      el.setAttribute('data-h', rect(el).h.toFixed(1));
+    });
   });
+
+  // Ogni carattere deve stare nel sottoinsieme del font: un carattere mancante
+  // verrebbe preso da un altro font, con altre misure.
+  const covered = new Set(args.charset);
+  const missing = Array.from(new Set(Array.from(document.querySelector('.cmap').textContent))).filter(function (ch) {
+    return !/\s/.test(ch) && !covered.has(ch.codePointAt(0));
+  });
+  if (missing.length) issues.push('caratteri assenti dal font (vedi subset-fonts.py): ' + missing.join(' '));
   return issues;
+}
+
+/** La mappa impaginata, pronta per l'app: senza id né attributi di lavoro. */
+function exportMap() {
+  const wrap = document.querySelector('.cmap').cloneNode(true);
+  wrap.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
+  wrap.querySelectorAll('[data-below], [data-at]').forEach(function (el) {
+    el.removeAttribute('data-below');
+    el.removeAttribute('data-at');
+  });
+  return wrap.outerHTML;
 }
 
 // ---------------------------------------------------------------------------
@@ -645,12 +735,15 @@ function documentFor(lang) {
   const c = content(lang);
   const p1 = page1(c.d, c.L);
   const p2 = page2(c.d, c.L);
+  const fonts = fontFaces(function (w) { return 'data:font/woff2;base64,' + fs.readFileSync(fontFile(w)).toString('base64'); });
   const html = '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + esc(c.L.docTitle) +
-    '</title><style>' + CSS + '</style></head><body>' +
+    '</title><style>' + fonts + CSS_PRINT + MAP_CSS + '</style></head><body><div class="cmap" lang="' + lang + '">' +
     '<section class="page" id="p1">' + p1.html + '</section>' +
-    '<section class="page" id="p2">' + p2.html + '</section></body></html>';
+    '<section class="page" id="p2">' + p2.html + '</section></div></body></html>';
   return { html: html, edges: { p1: p1.edges, p2: p2.edges } };
 }
+
+const GENERATED = 'Generato da docs/concept-map/src/build.js: non modificare a mano.';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -658,6 +751,7 @@ async function main() {
   const pngDir = pngAt >= 0 ? path.resolve(args[pngAt + 1]) : null;
   const force = args.includes('--force');
   const langs = args.filter(function (a, i) { return /^(it|en)$/.test(a) && i !== pngAt + 1; });
+  const charset = JSON.parse(fs.readFileSync(path.join(FONT_DIR, 'charset.json'), 'utf8'));
   let browser;
   try {
     browser = await chromium.launch();
@@ -668,12 +762,18 @@ async function main() {
   try {
     for (const lang of (langs.length ? langs : ['it', 'en'])) {
       const doc = documentFor(lang);
-      const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width: Math.ceil(W * Z), height: Math.ceil(H * Z) }, deviceScaleFactor: 1 });
       await page.setContent(doc.html, { waitUntil: 'load' });
-      await page.evaluate(function () { return document.fonts.ready; });
-      const fontOk = await page.evaluate(function () { return document.fonts.check('12px Inter'); });
-      if (!fontOk) throw new Error('mappa: il font Inter non è disponibile');
-      const issues = await page.evaluate(inPage, doc.edges);
+      const faces = await page.evaluate(function (family) {
+        const mine = Array.from(document.fonts).filter(function (f) { return f.family.replace(/["']/g, '') === family; });
+        return Promise.all(mine.map(function (f) { return f.load(); })).then(function () {
+          return mine.map(function (f) { return f.weight + ':' + f.status; });
+        });
+      }, FONT_FAMILY);
+      if (faces.length !== FONT_WEIGHTS.length || faces.some(function (f) { return !/:loaded$/.test(f); })) {
+        throw new Error('mappa: i font di data/concept-map/fonts non si caricano (' + faces.join(', ') + ')');
+      }
+      const issues = await page.evaluate(inPage, { edges: doc.edges, zoom: Z, w: W, h: H, charset: charset });
       if (issues.length) {
         console.log('[' + lang + '] ' + issues.length + ' problemi di impaginazione:');
         issues.forEach(function (x) { console.log('  - ' + x); });
@@ -686,11 +786,16 @@ async function main() {
       }
       if (!issues.length || force) {
         const file = path.join(OUT, FILES[lang]);
-        await page.pdf({ path: file, width: '420mm', height: '297mm', printBackground: true, preferCSSPageSize: true });
+        await page.pdf({ path: file, width: '420mm', height: '297mm', printBackground: true, preferCSSPageSize: true, scale: 1 / Z });
         console.log('[' + lang + '] scritto ' + path.relative(process.cwd(), file) + ' - ' + fs.statSync(file).size + ' byte');
+        const app = path.join(APP_DIR, lang + '.html');
+        fs.writeFileSync(app, '<!-- ' + GENERATED + ' -->\n<style>' + MAP_CSS + '</style>\n' + (await page.evaluate(exportMap)) + '\n');
+        console.log('[' + lang + '] scritto ' + path.relative(process.cwd(), app) + ' - ' + fs.statSync(app).size + ' byte');
       }
       await page.close();
     }
+    fs.writeFileSync(path.join(APP_DIR, 'fonts.css'), '/* ' + GENERATED + ' */\n' +
+      fontFaces(function (w) { return 'fonts/inter-' + w + '.woff2'; }) + '\n');
   } finally {
     await browser.close();
   }

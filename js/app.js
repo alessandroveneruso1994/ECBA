@@ -116,6 +116,8 @@
 
   function render(node, title, showBack) {
     view.innerHTML = '';
+    view.className = '';
+    mapView = null;
     view.appendChild(node);
     topbarTitle.textContent = title;
     btnBack.hidden = !showBack;
@@ -235,6 +237,7 @@
         else if (mode === 'practice') showPracticeSetup();
         else if (mode === 'techniques' || mode === 'competencies') showTopic(mode);
         else if (mode === 'review') startReview();
+        else if (mode === 'map') showConceptMap();
         else showBlueprint();
       });
     });
@@ -856,6 +859,360 @@
 
     render(node, 'Blueprint', true);
   }
+
+  // ------------------------------------------------------- mappa concettuale
+
+  /**
+   * La mappa arriva già impaginata da docs/concept-map/src/build.js: una pagina
+   * HTML per lingua in data/concept-map, con le posizioni congelate. Si mostra
+   * dentro uno shadow root, così gli stili dell'app e quelli della mappa non si
+   * toccano, e si ingrandisce con una trasformazione, senza ricalcolare nulla.
+   * Lo zoom (pulsanti, pizzico, doppio tocco, Ctrl + rotella) è gestito qui:
+   * quello del browser ingrandirebbe anche la barra e i comandi.
+   */
+  var MAP_FILES = {
+    it: { html: 'data/concept-map/it.html', pdf: 'docs/concept-map/ECBA%20-%20Mappa%20concettuale.pdf' },
+    en: { html: 'data/concept-map/en.html', pdf: 'docs/concept-map/ECBA%20-%20Concept%20Map.pdf' }
+  };
+  var MAP_MAX_SCALE = 2;
+  var MAP_STEP = 1.4;
+  // Le pagine come fogli su un piano di lavoro. `all: initial` impedisce alla
+  // mappa di ereditare font e colori dall'app.
+  var MAP_HOST_CSS = ':host { all: initial; display: block; }' +
+    '.cmap { display: flex; flex-direction: column; align-items: flex-start; gap: 28px; padding: 28px; width: max-content; }' +
+    '.cmap .page { border-radius: 3px; box-shadow: 0 1px 3px rgba(15, 23, 42, .16), 0 10px 30px rgba(15, 23, 42, .12); }';
+  var mapHtml = {};          // pagine già scaricate, per lingua
+  var mapFontsReady = null;  // caricamento dei font della mappa
+  var mapView = null;        // stato della vista aperta
+
+  /** I font della mappa vanno dichiarati nel documento: dentro uno shadow root i @font-face non valgono. */
+  function loadMapFonts() {
+    if (mapFontsReady) return mapFontsReady;
+    mapFontsReady = new Promise(function (resolve, reject) {
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'data/concept-map/fonts.css';
+      link.onload = function () { resolve(link); };
+      link.onerror = function () { link.remove(); reject(new Error('fonts.css')); };
+      document.head.appendChild(link);
+    }).then(function (link) {
+      // I font si scaricano solo quando servono: li chiediamo subito, così la
+      // mappa compare con il suo font e non con uno di ripiego.
+      var faces = Array.prototype.filter.call(link.sheet.cssRules, function (r) { return r.type === 5; });
+      return Promise.all(faces.map(function (r) {
+        return document.fonts.load(r.style.getPropertyValue('font-weight') + ' 16px ' + r.style.getPropertyValue('font-family'));
+      }));
+    });
+    mapFontsReady.catch(function () { mapFontsReady = null; });
+    return mapFontsReady;
+  }
+
+  function loadMapHtml(lang) {
+    if (mapHtml[lang]) return Promise.resolve(mapHtml[lang]);
+    return fetch(MAP_FILES[lang].html).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (html) {
+      mapHtml[lang] = html;
+      return html;
+    });
+  }
+
+  function showConceptMap() {
+    render(tpl('map'), 'Mappa concettuale', true);
+    view.classList.add('map-mode');
+    var root = view.querySelector('.map-view');
+    var st = mapView = {
+      root: root,
+      vp: root.querySelector('#map-viewport'),
+      canvas: root.querySelector('#map-canvas'),
+      host: root.querySelector('#map-host'),
+      lang: Storage.mapLang() === 'en' ? 'en' : 'it',
+      scale: 1, w: 0, h: 0, fit: true, pages: []
+    };
+    st.shadow = st.host.attachShadow({ mode: 'open' });
+    placeMapView();
+
+    root.querySelectorAll('[data-lang]').forEach(function (b) {
+      b.addEventListener('click', function () { openMapLang(st, b.getAttribute('data-lang')); });
+    });
+    root.querySelectorAll('[data-page]').forEach(function (b) {
+      b.addEventListener('click', function () { showMapPage(st, Number(b.getAttribute('data-page'))); });
+    });
+    root.querySelector('#map-zoom-in').addEventListener('click', function () { zoomMapAt(st, st.scale * MAP_STEP); });
+    root.querySelector('#map-zoom-out').addEventListener('click', function () { zoomMapAt(st, st.scale / MAP_STEP); });
+    root.querySelector('#map-zoom-fit').addEventListener('click', function () { zoomMapAt(st, mapFitScale(st)); });
+    var ticking = false;
+    st.vp.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; updateMapPage(st); });
+    });
+    wireMapGestures(st);
+    openMapLang(st, st.lang);
+  }
+
+  function placeMapView() {
+    if (mapView) mapView.root.style.top = Math.round(document.getElementById('topbar').getBoundingClientRect().bottom) + 'px';
+  }
+
+  function setMapStatus(st, text) {
+    var el = st.root.querySelector('#map-status');
+    el.textContent = text;
+    el.hidden = !text;
+  }
+
+  function openMapLang(st, lang) {
+    st.lang = lang;
+    Storage.setMapLang(lang);
+    st.root.querySelectorAll('[data-lang]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang));
+    });
+    st.root.querySelector('#map-pdf').href = MAP_FILES[lang].pdf;
+    if (!st.w) setMapStatus(st, 'Caricamento della mappa…');
+    // Se i font non arrivano la mappa si mostra lo stesso, con un font di ripiego.
+    var fonts = loadMapFonts().catch(function () { return null; });
+    Promise.all([loadMapHtml(lang), fonts]).then(function (res) {
+      if (mapView !== st || st.lang !== lang) return;   // nel frattempo l'utente ha cambiato vista o lingua
+      var first = !st.w;
+      st.shadow.innerHTML = '<style>' + MAP_HOST_CSS + '</style>' + res[0];
+      var map = st.shadow.querySelector('.cmap');
+      st.pages = Array.prototype.slice.call(st.shadow.querySelectorAll('.page'));
+      st.w = map.offsetWidth;
+      st.h = map.offsetHeight;
+      setMapStatus(st, '');
+      // La prima volta la mappa entra in larghezza; cambiando lingua resta
+      // dov'era, con lo stesso ingrandimento: le due versioni coincidono.
+      if (first) {
+        setMapScale(st, mapFitScale(st), { x: 0, y: 0 }, { x: 0, y: 0 });
+        showMapHint(st);
+      } else {
+        applyMapScale(st);
+      }
+      updateMapPage(st);
+    }).catch(function () {
+      if (mapView !== st) return;
+      setMapStatus(st, 'Non riesco a caricare la mappa. Se sei offline, aprila una volta con la connessione attiva: da quel momento resta disponibile anche senza rete.');
+    });
+  }
+
+  function showMapHint(st) {
+    var hint = st.root.querySelector('#map-hint');
+    hint.textContent = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
+      ? 'Pizzica per ingrandire, trascina per spostarti'
+      : 'Ctrl + rotella o + e − per ingrandire, trascina per spostarti';
+    hint.classList.add('show');
+  }
+
+  /** Ingrandimento che fa entrare la mappa in larghezza. */
+  function mapFitScale(st) {
+    return Math.min(MAP_MAX_SCALE, st.vp.clientWidth / st.w);
+  }
+
+  /** Si riduce fino a vedere la mappa in larghezza o, su schermi larghi, un foglio intero. */
+  function mapMinScale(st) {
+    // Altezza di un foglio con il suo margine, in px non ingranditi.
+    var sheet = st.pages.length ? st.pages[0].getBoundingClientRect().height / st.scale + 56 : st.h;
+    return Math.min(mapFitScale(st), st.vp.clientHeight / sheet);
+  }
+
+  function applyMapScale(st) {
+    st.host.style.transform = 'scale(' + st.scale + ')';
+    st.canvas.style.width = Math.ceil(st.w * st.scale) + 'px';
+    st.canvas.style.height = Math.ceil(st.h * st.scale) + 'px';
+    st.root.querySelector('#map-zoom-in').disabled = st.scale >= MAP_MAX_SCALE - 0.001;
+    st.root.querySelector('#map-zoom-out').disabled = st.scale <= mapMinScale(st) + 0.001;
+  }
+
+  /** Punto della mappa, in px non ingranditi, che sta sotto il punto `at` del riquadro. */
+  function mapPoint(st, at) {
+    return {
+      x: (st.vp.scrollLeft + at.x - st.canvas.offsetLeft) / st.scale,
+      y: (st.vp.scrollTop + at.y - st.canvas.offsetTop) / st.scale
+    };
+  }
+
+  /** Cambia ingrandimento tenendo il punto `point` della mappa sotto il punto `at` del riquadro. */
+  function setMapScale(st, scale, point, at) {
+    st.scale = Math.max(mapMinScale(st), Math.min(MAP_MAX_SCALE, scale));
+    st.fit = Math.abs(st.scale - mapFitScale(st)) < 0.002;
+    applyMapScale(st);
+    st.vp.scrollLeft = point.x * st.scale + st.canvas.offsetLeft - at.x;
+    st.vp.scrollTop = point.y * st.scale + st.canvas.offsetTop - at.y;
+  }
+
+  /** Ingrandisce attorno al punto `at` del riquadro, al centro se manca. */
+  function zoomMapAt(st, scale, at) {
+    if (!st.w) return;
+    at = at || { x: st.vp.clientWidth / 2, y: st.vp.clientHeight / 2 };
+    setMapScale(st, scale, mapPoint(st, at), at);
+  }
+
+  /** Doppio tocco: da lontano si avvicina a grandezza naturale, da vicino torna in larghezza. */
+  function toggleMapZoom(st, at) {
+    zoomMapAt(st, st.scale < 0.95 ? 1 : mapFitScale(st), at);
+  }
+
+  function showMapPage(st, i) {
+    var page = st.pages[i];
+    if (!page) return;
+    var top = page.getBoundingClientRect().top - st.host.getBoundingClientRect().top + st.canvas.offsetTop;
+    st.vp.scrollTo({ top: Math.max(0, top - 12), behavior: 'smooth' });
+  }
+
+  /** Segna la pagina che occupa più spazio nel riquadro. */
+  function updateMapPage(st) {
+    if (!st.pages.length) return;
+    var box = st.vp.getBoundingClientRect();
+    var current = 0;
+    var best = -1;
+    st.pages.forEach(function (p, i) {
+      var r = p.getBoundingClientRect();
+      var seen = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+      if (seen > best) { best = seen; current = i; }
+    });
+    st.root.querySelectorAll('[data-page]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-page')) === current));
+    });
+  }
+
+  function wireMapGestures(st) {
+    var vp = st.vp;
+    var pinch = null;
+    var gesture = null;
+    var touch = null;
+    var lastTap = null;
+    var drag = null;
+    var local = function (x, y) {
+      var r = vp.getBoundingClientRect();
+      return { x: x - r.left, y: y - r.top };
+    };
+    var spread = function (t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+    var middle = function (t) { return local((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2); };
+    // I gesti mandano più eventi per fotogramma: si applica l'ultimo, una volta sola.
+    var pending = null;
+    var frame = 0;
+    var flush = function () {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pending) return;
+      var p = pending;
+      pending = null;
+      setMapScale(st, p.scale, p.point, p.at);
+    };
+    var schedule = function (scale, point, at) {
+      pending = { scale: scale, point: point, at: at };
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+
+    // Pizzico: il punto della mappa fra le dita resta fra le dita, anche se si spostano.
+    vp.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2) {
+        pinch = { d: spread(e.touches) || 1, s: st.scale, point: mapPoint(st, middle(e.touches)) };
+        touch = null;
+        lastTap = null;
+      } else if (e.touches.length === 1 && !pinch) {
+        touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, time: Date.now() };
+      }
+    }, { passive: true });
+    vp.addEventListener('touchmove', function (e) {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      schedule(pinch.s * spread(e.touches) / pinch.d, pinch.point, middle(e.touches));
+    }, { passive: false });
+    vp.addEventListener('touchend', function (e) {
+      if (pinch) {
+        if (e.touches.length < 2) {
+          pinch = null;
+          flush();
+        }
+        return;
+      }
+      if (!touch || e.touches.length || e.changedTouches.length !== 1) return;
+      var t = e.changedTouches[0];
+      var isTap = Date.now() - touch.time < 300 && Math.hypot(t.clientX - touch.x, t.clientY - touch.y) < 10;
+      touch = null;
+      if (!isTap) { lastTap = null; return; }
+      if (lastTap && Date.now() - lastTap.time < 350 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30) {
+        e.preventDefault();
+        lastTap = null;
+        toggleMapZoom(st, local(t.clientX, t.clientY));
+      } else {
+        lastTap = { x: t.clientX, y: t.clientY, time: Date.now() };
+      }
+    }, { passive: false });
+
+    // Safari: il pizzico arriva anche come gesture, e sul trackpad del Mac solo così.
+    vp.addEventListener('gesturestart', function (e) {
+      e.preventDefault();
+      var at = local(e.clientX, e.clientY);
+      gesture = { s: st.scale, point: mapPoint(st, at), at: at };
+    });
+    vp.addEventListener('gesturechange', function (e) {
+      e.preventDefault();
+      if (!pinch && gesture) schedule(gesture.s * e.scale, gesture.point, gesture.at);
+    });
+    vp.addEventListener('gestureend', function (e) {
+      e.preventDefault();
+      gesture = null;
+      flush();
+    });
+
+    // Ctrl + rotella, e il pizzico sul trackpad in Chrome e Firefox.
+    vp.addEventListener('wheel', function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      zoomMapAt(st, st.scale * Math.exp(-e.deltaY * 0.01), local(e.clientX, e.clientY));
+    }, { passive: false });
+
+    // Con il mouse si trascina la mappa; il doppio clic fa come il doppio tocco.
+    vp.addEventListener('mousedown', function (e) { if (e.button === 0) e.preventDefault(); });
+    vp.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop, moving: false };
+    });
+    vp.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x;
+      var dy = e.clientY - drag.y;
+      if (!drag.moving) {
+        if (Math.hypot(dx, dy) < 4) return;
+        drag.moving = true;
+        vp.classList.add('dragging');
+        vp.setPointerCapture(e.pointerId);
+      }
+      vp.scrollLeft = drag.l - dx;
+      vp.scrollTop = drag.t - dy;
+    });
+    var endDrag = function () {
+      drag = null;
+      vp.classList.remove('dragging');
+    };
+    vp.addEventListener('pointerup', endDrag);
+    vp.addEventListener('pointercancel', endDrag);
+    vp.addEventListener('dblclick', function (e) { toggleMapZoom(st, local(e.clientX, e.clientY)); });
+  }
+
+  window.addEventListener('resize', function () {
+    var st = mapView;
+    if (!st || !st.root.isConnected) return;
+    placeMapView();
+    if (!st.w) return;
+    // In larghezza resta in larghezza; altrimenti l'ingrandimento si adatta ai nuovi limiti.
+    if (st.fit) setMapScale(st, mapFitScale(st), mapPoint(st, { x: 0, y: 0 }), { x: 0, y: 0 });
+    else zoomMapAt(st, st.scale);
+  });
+
+  // + e − ingrandiscono, 0 torna alla larghezza dello schermo.
+  document.addEventListener('keydown', function (e) {
+    var st = mapView;
+    if (!st || !st.root.isConnected || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') zoomMapAt(st, st.scale * MAP_STEP);
+    else if (e.key === '-') zoomMapAt(st, st.scale / MAP_STEP);
+    else if (e.key === '0') zoomMapAt(st, mapFitScale(st));
+    else return;
+    e.preventDefault();
+  });
 
   // ------------------------------------------------------------ navigazione
 

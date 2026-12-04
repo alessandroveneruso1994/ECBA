@@ -580,6 +580,37 @@ section('10. Motore: sessioni salvate prima di un aggiornamento del pool');
 })();
 
 // ---------------------------------------------------------------------------
+section('11. Mappa concettuale nell\'app');
+
+(function () {
+  // La versione per l'app viene da docs/concept-map/src/build.js: se manca o è
+  // rimasta indietro rispetto al blueprint, l'app mostrerebbe una mappa vecchia.
+  const dir = path.join(ROOT, 'data/concept-map');
+  const names = BP.competencies.map(function (g) { return g.group; })
+    .concat(BP.competencies.flatMap(function (g) { return g.items.map(function (c) { return c.name; }); }))
+    .concat(BP.techniques.map(function (t) { return t.name; }))
+    .concat(BP.domains.map(function (d) { return d.name; }));
+  ['it', 'en'].forEach(function (lang) {
+    const file = path.join(dir, lang + '.html');
+    const html = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/&amp;/g, '&') : '';
+    rule('la mappa per l\'app (' + lang + ') cita le 29 competenze, le 20 tecniche e i nove domini',
+      html ? names.filter(function (n) { return html.indexOf(n) === -1; }) : ['manca ' + path.relative(ROOT, file)]);
+  });
+  // Il service worker deve avere in cache tutto quello che serve alla mappa,
+  // altrimenti offline non si apre.
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const needed = ['it.html', 'en.html', 'fonts.css'].concat(fs.readdirSync(path.join(dir, 'fonts')).filter(function (f) {
+    return /\.woff2$/.test(f);
+  }).map(function (f) { return 'fonts/' + f; }));
+  rule('il service worker mette in cache tutti i file della mappa',
+    needed.filter(function (f) { return sw.indexOf("'./data/concept-map/" + f + "'") === -1; }));
+  const css = fs.readFileSync(path.join(dir, 'fonts.css'), 'utf8');
+  rule('fonts.css dichiara soltanto font presenti nella cartella',
+    (css.match(/url\(([^)]+)\)/g) || []).map(function (u) { return u.slice(4, -1); })
+      .filter(function (u) { return !fs.existsSync(path.join(dir, u)); }));
+})();
+
+// ---------------------------------------------------------------------------
 console.log('\n' + '-'.repeat(60));
 if (problems.length) {
   console.log(problems.length + ' problemi su ' + checks + ' controlli:');

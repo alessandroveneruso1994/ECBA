@@ -19,7 +19,8 @@ const ROOT = path.join(__dirname, '..');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.webmanifest': 'application/manifest+json',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json'
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json',
+  '.woff2': 'font/woff2', '.pdf': 'application/pdf'
 };
 
 function serve() {
@@ -364,6 +365,145 @@ async function scenarioTimer() {
   await context.close();
 }
 
+// ------------------------------------------------------- mappa concettuale
+
+async function openMap(page) {
+  await page.click('[data-mode="map"]');
+  await page.waitForFunction(function () {
+    const host = document.querySelector('#map-host');
+    return !!(host && host.shadowRoot && host.shadowRoot.querySelectorAll('.cmap .page').length === 2);
+  });
+  await page.evaluate(function () { return document.fonts.ready; });
+}
+
+/** Stato della vista: ingrandimento, scorrimento, lingua e testo del titolo della prima pagina. */
+function mapState(page) {
+  return page.evaluate(function () {
+    const vp = document.querySelector('#map-viewport');
+    const root = document.querySelector('#map-host').shadowRoot;
+    const m = /scale\(([\d.]+)\)/.exec(document.querySelector('#map-host').style.transform);
+    return {
+      scale: m ? Number(m[1]) : NaN,
+      left: vp.scrollLeft, top: vp.scrollTop,
+      vpWidth: vp.clientWidth,
+      canvasWidth: document.querySelector('#map-canvas').getBoundingClientRect().width,
+      lang: root.querySelector('.cmap').getAttribute('lang'),
+      title: root.querySelector('.page h1').textContent,
+      pressedLang: document.querySelector('[data-lang][aria-pressed="true"]').getAttribute('data-lang'),
+      pressedPage: document.querySelector('[data-page][aria-pressed="true"]').getAttribute('data-page'),
+      pdf: document.querySelector('#map-pdf').getAttribute('href')
+    };
+  });
+}
+
+/**
+ * Confronta l'altezza di ogni riquadro con quella misurata da build.js.
+ * Se il testo andasse a capo in punti diversi, qualche altezza cambierebbe.
+ */
+function mapDrift(page) {
+  return page.evaluate(function () {
+    const root = document.querySelector('#map-host').shadowRoot;
+    const f = root.querySelector('.page').getBoundingClientRect().height / 1122;
+    const out = [];
+    let n = 0;
+    root.querySelectorAll('[data-h]').forEach(function (el) {
+      n += 1;
+      const h = el.getBoundingClientRect().height / f;
+      if (Math.abs(h - Number(el.getAttribute('data-h'))) > 0.5) out.push(el.className + ' ' + h.toFixed(1) + ' invece di ' + el.getAttribute('data-h'));
+    });
+    return { n: n, out: out };
+  });
+}
+
+/** Punto della mappa (in px non ingranditi) sotto il punto (x, y) del riquadro. */
+function mapPointAt(page, x, y) {
+  return page.evaluate(function (at) {
+    const vp = document.querySelector('#map-viewport');
+    const canvas = document.querySelector('#map-canvas');
+    const s = Number(/scale\(([\d.]+)\)/.exec(document.querySelector('#map-host').style.transform)[1]);
+    return { x: (vp.scrollLeft + at[0] - canvas.offsetLeft) / s, y: (vp.scrollTop + at[1] - canvas.offsetTop) / s };
+  }, [x, y]);
+}
+
+async function scenarioConceptMap() {
+  console.log('\n=== Mappa concettuale ===');
+  const { context, page } = await newPage();
+  check('la home propone la mappa concettuale', await page.isVisible('[data-mode="map"]'));
+  await openMap(page);
+  check('la mappa si apre con il suo titolo e le due pagine',
+    (await page.textContent('#topbar-title')) === 'Mappa concettuale' && await page.isVisible('#map-viewport'));
+  const faces = await page.evaluate(function () {
+    return Array.from(document.fonts).filter(function (f) { return f.family.replace(/["']/g, '') === 'ECBA Map Inter'; })
+      .map(function (f) { return f.status; });
+  });
+  check('i quattro font della mappa sono caricati', faces.length === 4 && faces.every(function (x) { return x === 'loaded'; }), faces.join(','));
+  let st = await mapState(page);
+  check('si apre in italiano, in larghezza, sulla prima pagina',
+    st.lang === 'it' && st.pressedLang === 'it' && /Concetti, mindset, competenze e tecniche/.test(st.title) &&
+    Math.abs(st.canvasWidth - st.vpWidth) <= 1 && st.left === 0 && st.top === 0 && st.pressedPage === '0',
+    JSON.stringify(st));
+  let drift = await mapDrift(page);
+  check('il testo va a capo come nella mappa generata (italiano)', drift.n >= 60 && drift.out.length === 0, drift.n + ' riquadri; ' + drift.out.slice(0, 3).join(' | '));
+  const pdfOk = await page.evaluate(function () {
+    return Promise.all(['docs/concept-map/ECBA%20-%20Mappa%20concettuale.pdf', 'docs/concept-map/ECBA%20-%20Concept%20Map.pdf'].map(function (u) {
+      return fetch(u).then(function (r) { return r.ok && r.headers.get('content-type') === 'application/pdf'; });
+    }));
+  });
+  check('il link al PDF punta al file della lingua scelta, e i due PDF esistono',
+    st.pdf === 'docs/concept-map/ECBA%20-%20Mappa%20concettuale.pdf' && pdfOk.every(Boolean), st.pdf);
+
+  // Zoom con i pulsanti e con la tastiera
+  const fit = st.scale;
+  await page.click('#map-zoom-in');
+  st = await mapState(page);
+  check('+ ingrandisce di 1,4 volte', Math.abs(st.scale / fit - 1.4) < 0.01, (st.scale / fit).toFixed(3));
+  await page.keyboard.press('+');
+  st = await mapState(page);
+  check('anche il tasto + ingrandisce', Math.abs(st.scale / fit - 1.96) < 0.02, (st.scale / fit).toFixed(3));
+  await page.click('#map-zoom-out');
+  await page.click('#map-zoom-out');
+  check('− riduce fino al punto di partenza', Math.abs((await mapState(page)).scale - fit) < 0.001);
+  for (let i = 0; i < 8 && !(await page.isDisabled('#map-zoom-in')); i++) await page.click('#map-zoom-in');
+  st = await mapState(page);
+  check('l\'ingrandimento si ferma a 2 e il + si disattiva', st.scale === 2 && await page.isDisabled('#map-zoom-in'), st.scale);
+  await page.click('#map-zoom-fit');
+  check('Adatta torna alla larghezza dello schermo', Math.abs((await mapState(page)).scale - fit) < 0.001);
+
+  // Lingua: la vista resta dov'era, la scelta si ricorda
+  await page.click('#map-zoom-in');
+  await page.evaluate(function () { const vp = document.querySelector('#map-viewport'); vp.scrollLeft = 300; vp.scrollTop = 500; });
+  const before = await mapState(page);
+  await page.click('[data-lang="en"]');
+  await page.waitForFunction(function () { return document.querySelector('#map-host').shadowRoot.querySelector('.cmap').getAttribute('lang') === 'en'; });
+  await page.evaluate(function () { return document.fonts.ready; });
+  st = await mapState(page);
+  check('EN mostra la mappa inglese nello stesso punto e con lo stesso ingrandimento',
+    st.lang === 'en' && st.pressedLang === 'en' && /Concepts, mindset, competencies and techniques/.test(st.title) &&
+    st.scale === before.scale && st.left === before.left && st.top === before.top && st.pdf === 'docs/concept-map/ECBA%20-%20Concept%20Map.pdf',
+    JSON.stringify(st));
+  drift = await mapDrift(page);
+  check('il testo va a capo come nella mappa generata (inglese)', drift.n >= 60 && drift.out.length === 0, drift.n + ' riquadri; ' + drift.out.slice(0, 3).join(' | '));
+  await page.click('[data-page="1"]');
+  await page.waitForFunction(function () { return document.querySelector('[data-page="1"]').getAttribute('aria-pressed') === 'true'; });
+  await page.waitForTimeout(800);
+  const pageTop = await page.evaluate(function () {
+    const page2 = document.querySelector('#map-host').shadowRoot.querySelectorAll('.page')[1];
+    return page2.getBoundingClientRect().top - document.querySelector('#map-viewport').getBoundingClientRect().top;
+  });
+  check('il pulsante della pagina 2 porta all\'inizio del secondo foglio', pageTop >= 0 && pageTop <= 20, pageTop);
+  await page.click('#btn-back');
+  check('indietro torna alla home e la vista a tutto schermo si chiude',
+    await page.isVisible('.mode-card') && (await page.getAttribute('#view', 'class')) === '');
+  await page.reload();
+  await page.waitForSelector('.mode-card');
+  await openMap(page);
+  st = await mapState(page);
+  check('la lingua scelta resta dopo la ricarica', st.lang === 'en' && st.pressedLang === 'en' &&
+    (await page.evaluate(function () { return localStorage.getItem('ecba.mapLang'); })) === '"en"');
+  await page.click('[data-lang="it"]');
+  await context.close();
+}
+
 async function scenarioOffline() {
   console.log('\n=== Uso offline ===');
   const { context, page } = await newPage();
@@ -377,6 +517,12 @@ async function scenarioOffline() {
   check('senza rete l\'app si apre con tutte le domande', n === 478, n);
   await startExam(page);
   check('… e la simulazione parte', (await page.textContent('#q-counter')).trim() === 'Domanda 1 di 50');
+  await goHome(page);
+  await openMap(page);
+  const offlineFaces = await page.evaluate(function () {
+    return Array.from(document.fonts).filter(function (f) { return f.family.replace(/["']/g, '') === 'ECBA Map Inter' && f.status === 'loaded'; }).length;
+  });
+  check('… e la mappa concettuale si apre, con i suoi font', offlineFaces === 4 && (await mapDrift(page)).out.length === 0, offlineFaces);
   await context.close();
 }
 
@@ -391,6 +537,38 @@ async function scenarioPhone() {
   check('la domanda non scorre in orizzontale', (await overflow()) <= 0, await overflow());
   await page.click('#btn-grid');
   check('la panoramica non scorre in orizzontale', (await overflow()) <= 0, await overflow());
+
+  await goHome(page);
+  await openMap(page);
+  const placed = await page.evaluate(function () {
+    return Math.round(document.querySelector('.map-view').getBoundingClientRect().top) ===
+      Math.round(document.querySelector('#topbar').getBoundingClientRect().bottom);
+  });
+  check('la mappa occupa lo schermo sotto la barra e la pagina non scorre in orizzontale', placed && (await overflow()) <= 0, await overflow());
+  check('il suggerimento parla di pizzico', /Pizzica/.test(await page.textContent('#map-hint')), await page.textContent('#map-hint'));
+  // Pizzico con due dita: le dita si allontanano da 80 a 240 px.
+  const box = await page.locator('#map-viewport').boundingBox();
+  const cx = Math.round(box.x + box.width / 2);
+  const cy = Math.round(box.y + box.height / 2);
+  const fit = (await mapState(page)).scale;
+  const under = await mapPointAt(page, cx - box.x, cy - box.y);
+  const cdp = await context.newCDPSession(page);
+  const fingers = function (d) { return [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }]; };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(40) });
+  for (let d = 56; d <= 120; d += 16) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(d) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const pinched = await mapState(page);
+  const after = await mapPointAt(page, cx - box.x, cy - box.y);
+  check('il pizzico ingrandisce in proporzione alle dita', Math.abs(pinched.scale / fit - 3) < 0.05, (pinched.scale / fit).toFixed(3));
+  check('… e il punto fra le dita resta fra le dita', Math.abs(after.x - under.x) < 3 && Math.abs(after.y - under.y) < 3,
+    JSON.stringify(under) + ' → ' + JSON.stringify(after));
+  await page.touchscreen.tap(cx, cy);
+  await page.touchscreen.tap(cx, cy);
+  const tapped = await mapState(page);
+  check('il doppio tocco porta a grandezza naturale', tapped.scale === 1, tapped.scale);
+  await page.touchscreen.tap(cx, cy);
+  await page.touchscreen.tap(cx, cy);
+  check('… e un altro doppio tocco torna in larghezza', Math.abs((await mapState(page)).scale - fit) < 0.001, (await mapState(page)).scale);
   await context.close();
 }
 
@@ -408,6 +586,7 @@ async function scenarioPhone() {
     await scenarioKeyboardAndResume();
     await scenarioReviewResetTopics();
     await scenarioTimer();
+    await scenarioConceptMap();
     await scenarioOffline();
     await scenarioPhone();
   } catch (e) {

@@ -9,6 +9,7 @@ window.Storage = (function () {
   var KEY_TOPIC_STATS = 'ecba.topicStats';
   var KEY_MISSED = 'ecba.missed';
   var KEY_THEME = 'ecba.theme';
+  var KEY_MAP_LANG = 'ecba.mapLang';
 
   function read(key, fallback) {
     try {
@@ -121,6 +122,11 @@ window.Storage = (function () {
     },
 
     theme: function () { return read(KEY_THEME, null); },
-    setTheme: function (t) { write(KEY_THEME, t); }
+    setTheme: function (t) { write(KEY_THEME, t); },
+
+    // Lingua scelta per la mappa concettuale: una preferenza, come il tema,
+    // quindi l'azzeramento dei risultati non la tocca.
+    mapLang: function () { return read(KEY_MAP_LANG, null); },
+    setMapLang: function (lang) { write(KEY_MAP_LANG, lang); }
   };
 })();

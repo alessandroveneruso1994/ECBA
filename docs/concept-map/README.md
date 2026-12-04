@@ -31,7 +31,10 @@ Sulla mappa ci sono solo le relazioni descritte nei testi IIBA e riprese nei
 riassunti. I termini IIBA restano in inglese in entrambe le versioni, come
 all'esame.
 
-## Rigenerare i PDF
+La stessa mappa si apre anche nell'app, dalla scheda **Mappa concettuale** della
+home: in italiano o in inglese, con lo zoom e anche offline.
+
+## Rigenerare la mappa
 
 La mappa legge nomi e definizioni dalle tabelle dei riassunti
 (`docs/summaries/src/content-N.js` e `content-N-en.js`) e da `data/blueprint.js`.
@@ -42,25 +45,61 @@ node docs/concept-map/src/build.js                    # le due lingue
 node docs/concept-map/src/build.js --png /tmp/mappa   # anche un PNG per pagina
 ```
 
-Servono Playwright con Chromium e il font Inter.
+Lo script scrive i due PDF qui e la versione per l'app in `data/concept-map/`
+(`it.html`, `en.html` e `fonts.css`). Serve Playwright con Chromium.
 
-Prima di scrivere i PDF lo script controlla l'impaginazione e cerca:
+Prima di scrivere lo script controlla l'impaginazione e cerca:
 - riquadri sovrapposti;
 - etichette che coprono testo o altre frecce;
 - frecce che passano sotto un riquadro;
 - testo tagliato o fuori dal foglio.
 
-Se trova un problema si ferma e lo elenca. Con `--force` scrive comunque i PDF, così
-si vede il risultato mentre si corregge.
+Se trova un problema si ferma e lo elenca. Con `--force` scrive comunque i file,
+così si vede il risultato mentre si corregge.
 
-Lo script si ferma anche se una tabella dei riassunti cambia posizione o
-intestazione, invece di produrre una mappa sbagliata.
+Lo script si ferma anche:
+- se una tabella dei riassunti cambia posizione o intestazione, invece di produrre
+  una mappa sbagliata;
+- se la mappa contiene un carattere che i font non coprono.
+
+## La mappa nell'app
+
+L'app mostra la pagina impaginata da `build.js` così com'è, con le posizioni
+congelate. Perché il testo vada a capo negli stessi punti su ogni dispositivo
+servono due accorgimenti.
+
+**Gli stessi font ovunque.** PDF e app usano i file WOFF2 di
+`data/concept-map/fonts/`, non il font installato sul sistema. Sono sottoinsiemi di
+Inter (licenza SIL OFL, in `LICENSE.txt`) e si rigenerano solo se servono
+caratteri nuovi:
+
+```bash
+pip install fonttools brotli
+python3 docs/concept-map/src/subset-fonts.py
+```
+
+**Lo zoom 1,25.** Sotto i 10 px Chromium su Linux restringe la larghezza dei
+caratteri di qualche decimo di punto percentuale. Safari e Chrome sui telefoni
+usano invece la larghezza esatta. Con le pagine impaginate a zoom 1,25 anche il
+testo più piccolo supera i 10 px e le misure coincidono; il PDF si stampa in scala
+0,8, quindi non cambia.
+
+`build.js` salva l'altezza di ogni riquadro (`data-h`). `tests/e2e.js` apre la mappa
+nell'app e controlla che le altezze siano le stesse, cioè che nessuna riga vada a
+capo in un punto diverso. `tests/validate-data.js` controlla invece due cose:
+- che le due versioni citino tutte le competenze, le tecniche e i domini del
+  blueprint;
+- che il service worker metta in cache ogni file necessario.
+
+Se aggiungi un file in `data/concept-map/`, aggiungilo anche alla lista di `sw.js` e
+cambia il nome della cache.
 
 ## Come è organizzato il sorgente
 
 ```
-src/content.js   legge i contenuti dai riassunti e dal blueprint; etichette della mappa nelle due lingue
-src/build.js     impagina le due pagine, traccia le frecce, controlla e stampa i PDF
+src/content.js         legge i contenuti dai riassunti e dal blueprint; etichette della mappa nelle due lingue
+src/build.js           impagina le due pagine, traccia le frecce, controlla, stampa i PDF ed esporta per l'app
+src/subset-fonts.py    ricava da Inter i font WOFF2 usati da PDF e app
 ```
 
 I riquadri hanno una posizione orizzontale fissa. In verticale si impilano uno sotto
