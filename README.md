@@ -127,6 +127,7 @@ sw.js                      service worker, cache offline
 tests/validate-data.js     controlli sui dati e sul motore
 tests/e2e.js               test nel browser
 docs/summaries/            riassunti di studio in Word, in italiano e in inglese
+docs/concept-map/          mappa concettuale in PDF (nomi e relazioni), in italiano e in inglese
 ```
 
 I dati restano nel browser: nessuna telemetria, nessuna chiamata di rete.

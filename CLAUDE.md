@@ -19,6 +19,19 @@ riquadri, introduzione) stanno in `ui-strings.js`, una voce per lingua.
 Vincolo di lunghezza: massimo 5 pagine per sezione d'esame, meno dove il
 materiale non giustifica di più.
 
+La mappa concettuale in `docs/concept-map/` (due PDF, italiano e inglese) legge
+nomi e definizioni dalle tabelle dei riassunti e da `data/blueprint.js`. Dopo una
+modifica ai riassunti va rigenerata insieme ai Word:
+
+```bash
+node docs/concept-map/src/build.js
+```
+
+Lo script si ferma se trova problemi di impaginazione, oppure se una tabella dei
+riassunti ha cambiato posizione o intestazione. Le etichette proprie della mappa,
+come i titoli e i nomi delle relazioni, stanno in `docs/concept-map/src/content.js`,
+una voce per lingua. Sulla mappa vanno solo relazioni descritte nei testi IIBA.
+
 ## Lingua
 
 L'interfaccia dell'app e le spiegazioni delle domande sono in italiano; il testo
