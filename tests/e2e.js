@@ -71,7 +71,7 @@ function session(page) {
 function positionFor(page, wantCorrect) {
   return page.evaluate(function (want) {
     const s = JSON.parse(localStorage.getItem('ecba.session'));
-    const all = [].concat(window.ECBA_QUESTIONS, window.ECBA_TECHNIQUE_QUESTIONS, window.ECBA_COMPETENCY_QUESTIONS);
+    const all = [].concat(window.ECBA_QUESTIONS, window.ECBA_EXAM_QUESTIONS, window.ECBA_TECHNIQUE_QUESTIONS, window.ECBA_COMPETENCY_QUESTIONS);
     const q = all.filter(function (x) { return x.id === s.questionIds[s.index]; })[0];
     const shown = window.Engine.displayOptions(s, q);
     for (let i = 0; i < shown.length; i++) {
@@ -121,19 +121,23 @@ async function scenarioExams() {
   const { context, page } = await newPage();
 
   check('la home mostra la copertura dei nove domini', (await page.locator('#coverage-list .bar-row, #coverage-list > *').count()) >= 9);
-  check('la home indica il totale del pool', /Totale nel pool: 278 domande/.test(await page.textContent('#coverage-card')));
+  const simSize = await page.evaluate(function () { return window.ECBA_EXAM_QUESTIONS.length; });
+  check('la home indica le domande della simulazione e quelle dell\'esercizio',
+    (await page.textContent('#coverage-card')).indexOf('Totale: ' + simSize + ' domande per la simulazione e 278 per l\'esercizio per dominio') !== -1,
+    simSize + ' domande per la simulazione');
 
   await startExam(page);
   const s0 = await session(page);
   const byDomain = await page.evaluate(function (ids) {
     const c = {};
     ids.forEach(function (id) {
-      const q = window.ECBA_QUESTIONS.filter(function (x) { return x.id === id; })[0];
-      c[q.domain] = (c[q.domain] || 0) + 1;
+      const q = window.ECBA_EXAM_QUESTIONS.filter(function (x) { return x.id === id; })[0];
+      if (q) c[q.domain] = (c[q.domain] || 0) + 1;
     });
     return [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (d) { return c[d] || 0; }).join('/');
   }, s0.questionIds);
-  check('la simulazione ha 50 domande nella distribuzione del blueprint', s0.questionIds.length === 50 && byDomain === '10/7/3/5/5/5/5/5/5', byDomain);
+  check('la simulazione pesca 50 domande dal suo pool, nella distribuzione del blueprint',
+    s0.questionIds.length === 50 && s0.questionIds.every(function (id) { return /^S\d-/.test(id); }) && byDomain === '10/7/3/5/5/5/5/5/5', byDomain);
   check('il timer è visibile e parte da 75 minuti', /^7[45]:\d\d$/.test((await page.textContent('#timer')).trim()), await page.textContent('#timer'));
 
   // Tutte giuste
@@ -214,6 +218,8 @@ async function scenarioKeyboardAndResume() {
     const q = window.ECBA_QUESTIONS.filter(function (x) { return x.id === st.questionIds[st.index]; })[0];
     return window.Engine.displayOptions(st, q).map(function (o) { return o.optionId; });
   }, s);
+  check('l\'esercizio per dominio usa ancora il suo pool, non quello della simulazione',
+    s.questionIds.every(function (id) { return /^[AD]1-/.test(id); }), s.questionIds.slice(0, 3).join(', '));
   check('il tasto 2 sceglie la seconda opzione mostrata', s.answers[s.questionIds[0]] === shown[1], s.answers[s.questionIds[0]] + ' vs ' + shown[1]);
   check('… e in esercizio la spiegazione compare subito', await page.isVisible('#q-explain'));
   await page.keyboard.press('ArrowRight');
@@ -513,8 +519,10 @@ async function scenarioOffline() {
   await context.setOffline(true);
   await page.reload();
   await page.waitForSelector('.mode-card');
-  const n = await page.evaluate(function () { return window.ECBA_QUESTIONS.length + window.ECBA_TECHNIQUE_QUESTIONS.length + window.ECBA_COMPETENCY_QUESTIONS.length; });
-  check('senza rete l\'app si apre con tutte le domande', n === 478, n);
+  const n = await page.evaluate(function () {
+    return [window.ECBA_QUESTIONS.length, window.ECBA_EXAM_QUESTIONS.length, window.ECBA_TECHNIQUE_QUESTIONS.length, window.ECBA_COMPETENCY_QUESTIONS.length];
+  });
+  check('senza rete l\'app si apre con tutte le domande, simulazione compresa', n[0] === 278 && n[1] >= 100 && n[2] === 100 && n[3] === 100, n.join(' · '));
   await startExam(page);
   check('… e la simulazione parte', (await page.textContent('#q-counter')).trim() === 'Domanda 1 di 50');
   await goHome(page);

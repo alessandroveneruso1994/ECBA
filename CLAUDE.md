@@ -40,6 +40,21 @@ PDF e app usano gli stessi font di `data/concept-map/fonts/`, mai quello di sist
 Se in `data/concept-map/` cambia l'elenco dei file, va aggiornato anche quello di
 `sw.js` e va cambiato il nome della cache; il validatore controlla l'elenco.
 
+## Pool di domande
+
+La simulazione d'esame pesca solo da `data/exam-questions.js`, scritto sul modello di una
+simulazione ufficiale IIBA: scenari in seconda persona, opzioni brevi, BEST/MOST/FIRST in
+maiuscolo, task con i nomi del Business Analysis Standard ("Trace Requirements and
+Designs"). L'esercizio per dominio usa `data/questions.js`, le sezioni su tecniche e
+competenze `data/topics.js`. Una richiesta che riguarda solo la simulazione non tocca gli
+altri pool, e viceversa. Le domande sono originali: il testo di simulazioni ufficiali non
+va copiato, perché l'app è pubblica.
+
+Il service worker serve prima dalla rete e usa la cache solo offline o se la rete non
+risponde entro pochi secondi; quando una nuova versione prende il controllo, l'app si
+ricarica da sola fuori dalle sessioni in corso. Se cambia l'elenco `ASSETS` di `sw.js`,
+va cambiato anche il nome della cache.
+
 ## Lingua
 
 L'interfaccia dell'app e le spiegazioni delle domande sono in italiano; il testo

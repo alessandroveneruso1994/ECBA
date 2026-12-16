@@ -4,6 +4,9 @@
 (function () {
   var BP = window.ECBA_BLUEPRINT;
   var POOL = window.ECBA_QUESTIONS || [];
+  // La simulazione d'esame ha un pool suo, scritto sul modello della simulazione
+  // ufficiale IIBA; l'esercizio per dominio e le sezioni trasversali non lo usano.
+  var SIM = window.ECBA_EXAM_QUESTIONS || [];
 
   /**
    * Le due sezioni trasversali. Tecniche e competenze non sono domini: il
@@ -67,6 +70,7 @@
   /** Tutte le domande disponibili, di qualunque sezione. */
   function allQuestions() {
     return POOL
+      .concat(SIM)
       .concat(TOPICS.techniques.pool)
       .concat(TOPICS.competencies.pool);
   }
@@ -84,8 +88,9 @@
     if (!session) return POOL;
     if (session.mode === 'technique') return TOPICS.techniques.pool;
     if (session.mode === 'competency') return TOPICS.competencies.pool;
-    // Il ripasso può mescolare domande di sezioni diverse.
-    return session.mode === 'review' ? allQuestions() : POOL;
+    // Il ripasso può mescolare domande di sezioni diverse; una simulazione
+    // iniziata prima di un aggiornamento può contenere domande dell'altro pool.
+    return session.mode === 'practice' ? POOL : allQuestions();
   }
 
   /**
@@ -168,8 +173,8 @@
            mode === 'competency' ? 'Competenze' : 'Ripasso errori';
   }
 
-  function poolCountByDomain(id) {
-    return POOL.filter(function (q) { return q.domain === id; }).length;
+  function poolCountByDomain(id, pool) {
+    return (pool || POOL).filter(function (q) { return q.domain === id; }).length;
   }
 
   // ------------------------------------------------------------------ tema
@@ -194,6 +199,7 @@
   // ------------------------------------------------------------------ home
 
   function showHome() {
+    if (reloadOnHome) { location.reload(); return; }
     stopTimer();
     session = null;
     reviewMode = false;
@@ -244,7 +250,7 @@
 
     var coverage = node.getElementById('coverage-list');
     BP.domains.forEach(function (d) {
-      var have = poolCountByDomain(d.id);
+      var have = poolCountByDomain(d.id, SIM);
       coverage.appendChild(barRow(
         d.id + '. ' + d.name,
         have + ' domande · ' + pct(d.weight) + ' dell\'esame',
@@ -255,8 +261,9 @@
     var note = document.createElement('p');
     note.className = 'muted small';
     note.style.marginTop = '.8rem';
-    note.textContent = 'Un dominio è pronto quando ha almeno il doppio delle domande che compaiono all\'esame, ' +
-      'così ogni simulazione pesca un set diverso. Totale nel pool: ' + POOL.length + ' domande.';
+    note.textContent = 'Domande della simulazione d\'esame, nello stile della simulazione ufficiale IIBA. ' +
+      'Un dominio è pronto quando ha almeno il doppio delle domande che compaiono all\'esame. ' +
+      'Totale: ' + SIM.length + ' domande per la simulazione e ' + POOL.length + ' per l\'esercizio per dominio.';
     coverage.parentNode.appendChild(note);
 
     render(node, 'ECBA Trainer', false);
@@ -265,7 +272,7 @@
   // ----------------------------------------------------------- avvio sessioni
 
   function startExam() {
-    var questions = Engine.buildExam(POOL);
+    var questions = Engine.buildExam(SIM);
     if (!questions.length) return alert('Il pool domande è vuoto.');
     session = Engine.createSession('exam', questions);
     Storage.saveSession(session);
@@ -1256,7 +1263,19 @@
 
   // --------------------------------------------------------- service worker
 
+  // Quando una nuova versione del service worker prende il controllo, la pagina
+  // si ricarica e mostra subito l'app aggiornata, invece di aspettare la
+  // riapertura successiva. Mai a sessione in corso: in quel caso si ricarica
+  // al ritorno alla home.
+  var reloadOnHome = false;
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    var controlled = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      // La prima installazione non è un aggiornamento: la pagina è già quella giusta.
+      if (!controlled) { controlled = true; return; }
+      if (session && !session.finished) { reloadOnHome = true; return; }
+      location.reload();
+    });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').catch(function () { /* offline non disponibile */ });
     });

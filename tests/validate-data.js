@@ -3,7 +3,7 @@
  *
  *     node tests/validate-data.js
  *
- * Controlla la struttura dei tre pool di domande, la copertura del blueprint,
+ * Controlla la struttura dei quattro pool di domande, la copertura del blueprint,
  * la coerenza dei riferimenti al BABOK, le regole di scrittura delle
  * spiegazioni e il comportamento del motore su migliaia di sessioni simulate.
  * Esce con codice 1 se trova anche un solo problema.
@@ -15,15 +15,18 @@ const ROOT = path.join(__dirname, '..');
 
 // I file dell'app sono script da browser: li si carica in un finto `window`.
 const window = {};
-['data/blueprint.js', 'data/questions.js', 'data/topics.js', 'js/engine.js'].forEach(function (file) {
+['data/blueprint.js', 'data/questions.js', 'data/exam-questions.js', 'data/topics.js', 'js/engine.js'].forEach(function (file) {
   new Function('window', fs.readFileSync(path.join(ROOT, file), 'utf8'))(window);
 });
 const BP = window.ECBA_BLUEPRINT;
+// EXAM è il pool dell'esercizio per dominio; SIM quello della simulazione d'esame,
+// scritto sul modello della simulazione ufficiale IIBA.
 const EXAM = window.ECBA_QUESTIONS;
+const SIM = window.ECBA_EXAM_QUESTIONS;
 const TECH = window.ECBA_TECHNIQUE_QUESTIONS;
 const COMP = window.ECBA_COMPETENCY_QUESTIONS;
 const Engine = window.Engine;
-const ALL = EXAM.concat(TECH, COMP);
+const ALL = EXAM.concat(SIM, TECH, COMP);
 
 const problems = [];
 let checks = 0;
@@ -111,6 +114,13 @@ BP.competencies.forEach(function (g) {
     else if (String(q.activity).charAt(0) !== String(q.domain)) bad.fields.push(q.id + ' activity di un altro dominio');
     if (q.id.charAt(1) !== String(q.domain)) bad.id.push(q.id + ' (id e dominio non corrispondono)');
   });
+  SIM.forEach(function (q) {
+    common(q, EXAM_FIELDS, /^S[1-9]-\d{2}$/);
+    const d = BP.domains.filter(function (x) { return x.id === q.domain; })[0];
+    if (!d || !d.activities[q.activity]) bad.fields.push(q.id + ' dominio/activity');
+    else if (String(q.activity).charAt(0) !== String(q.domain)) bad.fields.push(q.id + ' activity di un altro dominio');
+    if (q.id.charAt(1) !== String(q.domain)) bad.id.push(q.id + ' (id e dominio non corrispondono)');
+  });
   TECH.forEach(function (q) {
     common(q, TOPIC_FIELDS, /^T-10\.\d{1,2}-\d$/);
     if (techRefs.indexOf(q.ref) === -1) bad.fields.push(q.id + ' ref');
@@ -122,7 +132,8 @@ BP.competencies.forEach(function (g) {
     if (/^C-9/.test(q.id) && q.id.indexOf('C-' + q.ref + '-') !== 0) bad.id.push(q.id + ' (id e ref non corrispondono)');
   });
 
-  console.log('  pool: simulazione ' + EXAM.length + ' · tecniche ' + TECH.length + ' · competenze ' + COMP.length);
+  console.log('  pool: simulazione ' + SIM.length + ' · esercizio per dominio ' + EXAM.length +
+    ' · tecniche ' + TECH.length + ' · competenze ' + COMP.length);
   rule('id presenti, nel formato atteso e coerenti con dominio o ref', bad.id);
   rule('nessun id ripetuto, nemmeno fra pool diversi', bad.dup);
   rule('solo i campi previsti, tutti valorizzati', bad.fields);
@@ -173,9 +184,31 @@ section('2. Copertura del blueprint');
       if (qs.filter(function (q) { return q.activity === a; }).length < 3) thinActivities.push(a);
     });
   });
-  rule('ogni dominio ha almeno il triplo delle domande che una simulazione usa', thinDomains);
-  rule('ogni dominio ha abbastanza domande di entrambi gli stili', thinApplied);
-  rule('ogni activity statement ha almeno tre domande', thinActivities);
+  rule('esercizio per dominio: ogni dominio ha almeno il triplo delle domande di una simulazione', thinDomains);
+  rule('esercizio per dominio: ogni dominio ha abbastanza domande di entrambi gli stili', thinApplied);
+  rule('esercizio per dominio: ogni activity statement ha almeno tre domande', thinActivities);
+
+  // La simulazione d'esame ha un pool suo: almeno il doppio delle domande che
+  // pesca per dominio, due per activity statement, e abbastanza domande di
+  // ciascuno stile da riempire le quote di ogni estrazione.
+  const simThin = [], simStyle = [], simActivities = [];
+  BP.domains.forEach(function (d) {
+    const qs = SIM.filter(function (q) { return q.domain === d.id; });
+    const applied = qs.filter(function (q) { return q.style === 'applied'; }).length;
+    console.log('  simulazione D' + d.id + ' ' + String(qs.length).padStart(3) + ' domande (' + applied + ' applied, ' +
+      (qs.length - applied) + ' knowledge) — ' + Object.keys(d.activities).map(function (a) {
+        return a + ':' + qs.filter(function (q) { return q.activity === a; }).length;
+      }).join(' '));
+    if (qs.length < d.questions * 2) simThin.push('D' + d.id);
+    if (applied < Math.ceil(d.questions * BP.exam.appliedShare) ||
+      qs.length - applied < d.questions - Math.floor(d.questions * BP.exam.appliedShare)) simStyle.push('D' + d.id);
+    Object.keys(d.activities).forEach(function (a) {
+      if (qs.filter(function (q) { return q.activity === a; }).length < 2) simActivities.push(a);
+    });
+  });
+  rule('simulazione: ogni dominio ha almeno il doppio delle domande che pesca', simThin);
+  rule('simulazione: ogni dominio riempie le quote dei due stili', simStyle);
+  rule('simulazione: ogni activity statement ha almeno due domande', simActivities);
 
   rule('ogni tecnica ha almeno cinque domande', techRefs.filter(function (r) {
     return TECH.filter(function (q) { return q.ref === r; }).length < 5;
@@ -215,6 +248,13 @@ section('3. Cluster');
     if (distinct < d.questions * 2) heavy.push('D' + d.id + ' (' + distinct + ' punti distinti)');
   });
   rule('ogni dominio ha almeno il doppio di punti distinti rispetto alle domande pescate', heavy);
+  const simHeavy = [];
+  BP.domains.forEach(function (d) {
+    const qs = SIM.filter(function (q) { return q.domain === d.id; });
+    const distinct = new Set(qs.map(function (q) { return q.cluster || q.id; })).size;
+    if (distinct < d.questions * 2) simHeavy.push('D' + d.id + ' (' + distinct + ' punti distinti)');
+  });
+  rule('simulazione: ogni dominio ha almeno il doppio di punti distinti rispetto alle domande pescate', simHeavy);
 })();
 
 // ---------------------------------------------------------------------------
@@ -257,7 +297,7 @@ section('4. Lingua e regole di scrittura');
   // La lunghezza non deve tradire la risposta: chi sceglie sempre l'opzione più
   // lunga non deve fare molto meglio del caso (25%), e la risposta corretta non
   // deve essere visibilmente più lunga delle alternative.
-  [['simulazione', EXAM], ['tecniche', TECH], ['competenze', COMP]].forEach(function (pair) {
+  [['simulazione', SIM], ['esercizio per dominio', EXAM], ['tecniche', TECH], ['competenze', COMP]].forEach(function (pair) {
     let longest = 0;
     const visible = [];
     pair[1].forEach(function (q) {
@@ -278,7 +318,8 @@ section('4. Lingua e regole di scrittura');
   // Le parole chiave delle sample question sono in maiuscolo: se compaiono, lo sono anche qui.
   const keyword = /\b(What|Which|How)\b[^?]*\b(first|next)\b[^?]*\?$|\b(most|best)\b (appropriate|accurate|useful|likely|directly)/;
   rule('FIRST, NEXT, MOST e BEST in maiuscolo nelle domande di stile sample',
-    EXAM.filter(function (q) { return /^A/.test(q.id) && keyword.test(q.stem); }).map(function (q) { return q.id; }));
+    EXAM.filter(function (q) { return /^A/.test(q.id) && keyword.test(q.stem); })
+      .concat(SIM.filter(function (q) { return keyword.test(q.stem); })).map(function (q) { return q.id; }));
 })();
 
 // ---------------------------------------------------------------------------
@@ -301,6 +342,12 @@ section('5. Riferimenti al BABOK Guide');
     '8.1': 'Measure Solution Performance', '8.2': 'Analyze Performance Measures',
     '8.3': 'Assess Solution Limitations', '8.4': 'Assess Enterprise Limitations',
     '8.5': 'Recommend Actions to Increase Solution Value'
+  };
+  // Lo Standard e le task card IIBA del 2022 aggiungono "and Designs" ai nomi dei
+  // task: "Trace Requirements and Designs" contiene già il nome del BABOK, mentre
+  // per 5.4 la forma cambia e la si accetta esplicitamente.
+  const STANDARD_NAMES = {
+    '5.4': ['Assess Requirement and Design Changes', 'Assess Requirements and Designs Changes']
   };
   const TECHNIQUES = {};
   BP.techniques.forEach(function (t) { TECHNIQUES[t.ref] = t.name; });
@@ -327,7 +374,8 @@ section('5. Riferimenti al BABOK Guide');
       if (!official) continue;
       found += 1;
       const said = norm(m[1]).split(' ').slice(-9).join(' ');
-      if (!related(said, norm(official))) wrong.push(q.id + ': "' + m[1].trim() + ' (' + m[2] + ')" — è "' + official + '"');
+      const names = [official].concat(STANDARD_NAMES[m[2]] || []);
+      if (!names.some(function (n) { return related(said, norm(n)); })) wrong.push(q.id + ': "' + m[1].trim() + ' (' + m[2] + ')" — è "' + official + '"');
     }
     // "6.1 Analyze Current State" nel testo o nella fonte
     // Il lookbehind evita di leggere "4.4 Listening" dentro "9.4.4 Listening".
@@ -336,7 +384,8 @@ section('5. Riferimenti al BABOK Guide');
     while ((m = before.exec(scan))) {
       if (!TASKS[m[1]]) continue;
       found += 1;
-      if (!related(norm(m[2]), norm(TASKS[m[1]]))) wrong.push(q.id + ': "' + m[1] + ' ' + m[2].trim() + '" — è "' + TASKS[m[1]] + '"');
+      const names = [TASKS[m[1]]].concat(STANDARD_NAMES[m[1]] || []);
+      if (!names.some(function (n) { return related(norm(m[2]), norm(n)); })) wrong.push(q.id + ': "' + m[1] + ' ' + m[2].trim() + '" — è "' + TASKS[m[1]] + '"');
     }
   });
   console.log('  riferimenti numerati a task, tecniche e competenze riscontrati: ' + found);
@@ -358,11 +407,11 @@ section('6. Motore: composizione della simulazione');
   const expected = {};
   BP.domains.forEach(function (d) { expected[d.id] = d.questions; });
   const seenCount = {};
-  EXAM.forEach(function (q) { seenCount[q.id] = 0; });
+  SIM.forEach(function (q) { seenCount[q.id] = 0; });
   let wrongSize = 0, wrongMix = 0, repeated = 0, clusterClash = 0, applied = 0;
 
   for (let i = 0; i < RUNS; i++) {
-    const exam = Engine.buildExam(EXAM);
+    const exam = Engine.buildExam(SIM);
     if (exam.length !== BP.exam.questionCount) wrongSize += 1;
     const perDomain = {}, ids = {}, clusters = {};
     exam.forEach(function (q) {
@@ -385,27 +434,31 @@ section('6. Motore: composizione della simulazione');
   check('quota di domande applicative vicina al ' + Math.round(BP.exam.appliedShare * 100) + '%',
     Math.abs(share - BP.exam.appliedShare) < 0.01, (share * 100).toFixed(1) + '%');
 
-  const never = EXAM.filter(function (q) { return seenCount[q.id] === 0; }).map(function (q) { return q.id; });
+  const never = SIM.filter(function (q) { return seenCount[q.id] === 0; }).map(function (q) { return q.id; });
   rule('ogni domanda del pool esce in qualche simulazione', never);
   // Nessuna domanda deve essere quasi introvabile: confronto con la frequenza attesa nel suo dominio.
   const rare = [];
   BP.domains.forEach(function (d) {
-    const qs = EXAM.filter(function (q) { return q.domain === d.id; });
+    const qs = SIM.filter(function (q) { return q.domain === d.id; });
     const fair = RUNS * d.questions / qs.length;
     qs.forEach(function (q) { if (seenCount[q.id] < fair * 0.2) rare.push(q.id + ' (' + seenCount[q.id] + ' contro ' + Math.round(fair) + ' attese)'); });
   });
   rule('nessuna domanda esce meno di un quinto di quanto le spetterebbe', rare);
 
-  // Due simulazioni consecutive devono essere in buona parte diverse.
+  // Due simulazioni consecutive non devono somigliarsi più di quanto vuole il
+  // caso: con k domande pescate su n per dominio, in comune ce ne sono in media k²/n.
   let overlap = 0;
   const PAIRS = 500;
   for (let i = 0; i < PAIRS; i++) {
     const a = {};
-    Engine.buildExam(EXAM).forEach(function (q) { a[q.id] = true; });
-    overlap += Engine.buildExam(EXAM).filter(function (q) { return a[q.id]; }).length;
+    Engine.buildExam(SIM).forEach(function (q) { a[q.id] = true; });
+    overlap += Engine.buildExam(SIM).filter(function (q) { return a[q.id]; }).length;
   }
-  check('due simulazioni consecutive condividono poche domande', overlap / PAIRS < 15,
-    'in media ' + (overlap / PAIRS).toFixed(1) + ' su ' + BP.exam.questionCount);
+  const chance = BP.domains.reduce(function (acc, d) {
+    return acc + d.questions * d.questions / SIM.filter(function (q) { return q.domain === d.id; }).length;
+  }, 0);
+  check('due simulazioni consecutive non condividono più domande di quanto vuole il caso', overlap / PAIRS <= chance * 1.1,
+    'in media ' + (overlap / PAIRS).toFixed(1) + ' su ' + BP.exam.questionCount + ', atteso ' + chance.toFixed(1));
 })();
 
 // ---------------------------------------------------------------------------
@@ -471,7 +524,7 @@ section('8. Motore: rimescolamento delle opzioni');
   const position = { A: 0, B: 0, C: 0, D: 0 };
   let total = 0, broken = 0;
   for (let i = 0; i < 300; i++) {
-    const questions = Engine.buildExam(EXAM).concat(Engine.buildTopicTest(COMP, null, 10));
+    const questions = Engine.buildExam(SIM).concat(Engine.buildTopicTest(COMP, null, 10));
     const session = Engine.createSession('exam', questions);
     questions.forEach(function (q) {
       const shown = Engine.displayOptions(session, q);
@@ -507,7 +560,7 @@ section('9. Motore: correzione');
   }
   const wrongOf = function (q) { return q.options.filter(function (o) { return o.id !== q.answer; })[0].id; };
 
-  const exam = Engine.buildExam(EXAM);
+  const exam = Engine.buildExam(SIM);
   const full = play(exam, 'exam', function (q) { return q.answer; });
   check('tutte corrette: 50 su 50, sopra la soglia', full.correct === 50 && full.total === 50 && full.passed && full.percent === 1);
   const none = play(exam, 'exam', wrongOf);
@@ -550,7 +603,7 @@ section('9. Motore: correzione');
 section('10. Motore: sessioni salvate prima di un aggiornamento del pool');
 // ---------------------------------------------------------------------------
 (function () {
-  const exam = Engine.buildExam(EXAM);
+  const exam = Engine.buildExam(SIM);
   const session = Engine.createSession('exam', exam);
   session.answers[exam[0].id] = exam[0].answer;
   session.answers[exam[5].id] = 'B';
@@ -608,6 +661,23 @@ section('11. Mappa concettuale nell\'app');
   rule('fonts.css dichiara soltanto font presenti nella cartella',
     (css.match(/url\(([^)]+)\)/g) || []).map(function (u) { return u.slice(4, -1); })
       .filter(function (u) { return !fs.existsSync(path.join(dir, u)); }));
+})();
+
+// ---------------------------------------------------------------------------
+section('12. File dell\'app offline');
+
+(function () {
+  // Ogni script e foglio di stile della pagina deve stare nella cache del service
+  // worker, altrimenti senza rete l'app si apre a metà.
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const files = [];
+  html.replace(/<(?:script|link)[^>]+(?:src|href)="([^"]+\.(?:js|css))"/g, function (m, f) { files.push(f); return m; });
+  rule('ogni script e foglio di stile di index.html è nella cache del service worker',
+    files.filter(function (f) { return sw.indexOf("'./" + f + "'") === -1; }));
+  rule('ogni file nella cache del service worker esiste',
+    (sw.match(/'\.\/[^']+'/g) || []).map(function (s) { return s.slice(3, -1); })
+      .filter(function (f) { return f && !fs.existsSync(path.join(ROOT, f)); }));
 })();
 
 // ---------------------------------------------------------------------------

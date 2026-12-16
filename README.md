@@ -10,7 +10,7 @@ Funziona offline e si installa sulla home screen come un'app.
 
 | Modalità | Cosa fa |
 |---|---|
-| **Simulazione d'esame** | 50 domande in 75 minuti, distribuite secondo i pesi ufficiali dei nove domini. Nessun feedback fino alla consegna, navigazione avanti/indietro e flag "segnala per revisione", come nell'esame reale. |
+| **Simulazione d'esame** | 50 domande in 75 minuti, distribuite secondo i pesi ufficiali dei nove domini e scritte nello stile di una simulazione ufficiale IIBA. Nessun feedback fino alla consegna, navigazione avanti/indietro e flag "segnala per revisione", come nell'esame reale. |
 | **Esercizio per dominio** | Una scheda per ciascuno dei nove domini: tocchi quella che ti interessa e ti alleni solo su quel dominio, senza timer, con la spiegazione subito dopo ogni risposta. Ogni scheda mostra la tua percentuale storica su quel dominio. |
 | **Le 20 tecniche** | Il capitolo 10 del BABOK. Test da 10 domande su tutto il capitolo, oppure drill su una singola tecnica (cinque domande ciascuna). |
 | **Le 29 competenze** | Il capitolo 9 del BABOK. Test da 10 domande, per gruppo di competenze o per singola competenza. |
@@ -44,17 +44,31 @@ competencies del capitolo 9.
 
 ## Stato del pool domande
 
-478 domande in tre pool distinti:
+590 domande in quattro pool distinti:
 
-| Pool | Domande | Copertura |
+| Pool | Domande | Usato da |
 |---|---|---|
-| **Simulazione** — domini 1–3 | 108 | *The Business Analysis Standard* v2.0 |
-| **Simulazione** — domini 4–9 | 170 | *BABOK Guide* v3 |
-| **Tecniche** (cap. 10) | 100 | 5 domande per ciascuna delle 20 tecniche |
-| **Competenze** (cap. 9) | 100 | tutte e 29 le competenze, più 13 domande sui sei gruppi |
+| **Simulazione d'esame** (`data/exam-questions.js`) | 112 | solo la simulazione d'esame |
+| **Esercizio per dominio** — domini 1–3 (`data/questions.js`) | 108 | esercizio per dominio e ripasso |
+| **Esercizio per dominio** — domini 4–9 (`data/questions.js`) | 170 | esercizio per dominio e ripasso |
+| **Tecniche** (cap. 10, `data/topics.js`) | 100 | 5 domande per ciascuna delle 20 tecniche |
+| **Competenze** (cap. 9, `data/topics.js`) | 100 | tutte e 29 le competenze, più 13 domande sui sei gruppi |
 
-Le 278 domande della simulazione coprono tutti e nove i domini e **tutte e 36 le activity
-statement**, ciascuna con almeno tre domande.
+La simulazione d'esame ha un pool suo, scritto sul modello di una simulazione ufficiale
+IIBA dell'esame ECBA:
+- tre domande su quattro sono scenari in seconda persona ("You are…", "Your team…");
+- le opzioni sono brevi e i qualificatori BEST, MOST, FIRST e NEXT sono in maiuscolo;
+- molte domande chiedono quale task, quale concetto del BACCM o quale competenza
+  corrisponde a una situazione;
+- i task portano i nomi del *Business Analysis Standard* e delle task card IIBA, per
+  esempio "Trace Requirements and Designs" invece del "Trace Requirements" del BABOK v3.
+
+Le domande sono originali: il testo della simulazione ufficiale non è riprodotto. Il pool
+copre tutte e 36 le activity statement, con almeno due domande ciascuna, e ha almeno il
+doppio delle domande che una simulazione pesca in ogni dominio.
+
+Le 278 domande dell'esercizio per dominio coprono tutti e nove i domini e **tutte e 36 le
+activity statement**, ciascuna con almeno tre domande.
 
 Tecniche e competenze non sono domini: il blueprint le valuta trasversalmente, dentro i
 nove domini. Le loro domande stanno quindi in pool separati e **non entrano nella
@@ -75,9 +89,10 @@ Come sono composte le simulazioni:
   riconosca dalla lunghezza: è l'opzione più lunga in circa un terzo delle domande, poco
   più del caso.
 
-Ogni dominio ha fra 4,6 e 8,7 volte le domande che compaiono all'esame. Due simulazioni
-consecutive condividono in media 12 domande su 50; dopo 10 simulazioni si è visto circa
-il 75% del pool, dopo 20 circa il 90%.
+Il pool della simulazione ha poco più del doppio delle domande che compaiono all'esame
+in ogni dominio: due simulazioni consecutive ne condividono in media 23 su 50, quante ne
+prevede il caso con un pool di questa dimensione. L'esercizio per dominio ha invece fra
+4,6 e 8,7 volte le domande che compaiono all'esame per dominio.
 
 **Le domande non sono domande d'esame reali.** IIBA non pubblica il proprio question bank.
 Sono domande di pratica originali scritte a partire dai documenti ufficiali, con
@@ -124,10 +139,11 @@ js/engine.js               composizione dei set secondo il blueprint, timing, co
 js/storage.js              persistenza su localStorage (sessione, storico, errori)
 js/app.js                  routing, rendering, eventi
 data/blueprint.js          domini, pesi, activity statement, tecniche, competenze
-data/questions.js          pool della simulazione, per dominio
+data/exam-questions.js     pool della simulazione d'esame, nello stile della simulazione ufficiale
+data/questions.js          pool dell'esercizio per dominio
 data/topics.js             pool delle sezioni tecniche e competenze, per riferimento BABOK
 data/concept-map/          mappa concettuale per l'app, generata da docs/concept-map/src/build.js
-sw.js                      service worker, cache offline
+sw.js                      service worker: prima la rete, la cache quando si è offline
 tests/validate-data.js     controlli sui dati e sul motore
 tests/e2e.js               test nel browser
 docs/summaries/            riassunti di studio in Word, in italiano e in inglese
@@ -138,7 +154,9 @@ I dati restano nel browser: nessuna telemetria, nessuna chiamata di rete.
 
 ### Aggiungere domande
 
-Ogni voce di `data/questions.js` ha questa forma:
+Le domande della simulazione d'esame stanno in `data/exam-questions.js` (id `S5-01`),
+quelle dell'esercizio per dominio in `data/questions.js` (id `D5-01` o `A5-01`). Le voci
+dei due file hanno la stessa forma:
 
 ```js
 {
