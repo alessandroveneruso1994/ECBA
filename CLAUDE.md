@@ -16,6 +16,18 @@ Il contenuto italiano sta in `content-N.js`, quello inglese in `content-N-en.js`
 con la stessa struttura di blocchi. Le stringhe fisse (copertina, etichette dei
 riquadri, introduzione) stanno in `ui-strings.js`, una voce per lingua.
 
+Gli stessi testi sono nell'app (sezione Riassunti di studio), generati in
+`data/summaries/` da uno script che scrive entrambe le lingue; va lanciato dopo
+ogni modifica ai riassunti, e il validatore controlla che non sia rimasto indietro:
+
+```bash
+node docs/summaries/src/build-app.js
+```
+
+In testa ai riassunti dell'app c'è il capitolo "Punti deboli" (`review.js` e
+`review-en.js`), il ripasso dei temi sbagliati nella prima simulazione ufficiale:
+esiste solo nell'app, non nei Word, e segue le stesse regole delle spiegazioni.
+
 Vincolo di lunghezza: massimo 5 pagine per sezione d'esame, meno dove il
 materiale non giustifica di più.
 
@@ -49,6 +61,9 @@ Designs"). L'esercizio per dominio usa `data/questions.js`, le sezioni su tecnic
 competenze `data/topics.js`. Una richiesta che riguarda solo la simulazione non tocca gli
 altri pool, e viceversa. Le domande sono originali: il testo di simulazioni ufficiali non
 va copiato, perché l'app è pubblica.
+
+Se cambia l'elenco dei file in `data/summaries/`, vale lo stesso che per la mappa:
+va aggiornato `sw.js` con il nome della cache.
 
 Il service worker serve prima dalla rete e usa la cache solo offline o se la rete non
 risponde entro pochi secondi; quando una nuova versione prende il controllo, l'app si

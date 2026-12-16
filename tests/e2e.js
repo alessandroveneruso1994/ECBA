@@ -20,7 +20,8 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.webmanifest': 'application/manifest+json',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json',
-  '.woff2': 'font/woff2', '.pdf': 'application/pdf'
+  '.woff2': 'font/woff2', '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 };
 
 function serve() {
@@ -510,6 +511,75 @@ async function scenarioConceptMap() {
   await context.close();
 }
 
+/** Testo di un elemento, senza spazi ai bordi. */
+async function text(page, selector) { return ((await page.textContent(selector)) || '').trim(); }
+
+async function scenarioSummaries() {
+  console.log('\n=== Riassunti e punti deboli ===');
+  const { context, page } = await newPage();
+  check('la home propone i punti deboli e i riassunti',
+    await page.isVisible('[data-mode="weak"]') && await page.isVisible('[data-mode="summaries"]'));
+
+  await page.click('[data-mode="weak"]');
+  await page.waitForSelector('#sum-review');
+  const themes = await page.$$eval('#sum-review h3', function (hs) {
+    return hs.filter(function (h) { return /^\d · /.test(h.textContent); }).length;
+  });
+  check('Punti deboli apre il ripasso in italiano, con i sei temi',
+    (await text(page, '#topbar-title')) === 'Punti deboli' && (await text(page, '#sum-review h2')) === 'Punti deboli' &&
+    (await page.getAttribute('[data-lang="it"]', 'aria-pressed')) === 'true' && themes === 6, themes + ' temi');
+  await page.click('#sum-review .sum-see a[data-goto="4"]');
+  await page.waitForSelector('#sum-4');
+  check('«Approfondisci» porta al capitolo indicato, in cima alla pagina',
+    (await text(page, '#sum-4 h2')) === 'Dominio 4 — Change' && (await text(page, '#topbar-title')) === 'Riassunti' &&
+    (await page.evaluate(function () { return window.scrollY; })) === 0);
+
+  await page.click('#sum-index');
+  const entries = await page.$$eval('.sum-entry', function (bs) { return bs.map(function (b) { return b.getAttribute('data-goto'); }).join(' '); });
+  check('l\'indice elenca punti deboli, introduzione, nove domini e due appendici',
+    entries === 'review intro 1 2 3 4 5 6 7 8 9 A B' && await page.isHidden('#sum-index'), entries);
+
+  await page.click('.sum-entry[data-goto="1"]');
+  await page.waitForSelector('#sum-1');
+  const ch1 = await page.evaluate(function () {
+    const q = function (s) { return document.querySelectorAll(s).length; };
+    const t = function (s) { const el = document.querySelector(s); return el ? el.textContent : ''; };
+    return {
+      title: t('#sum-1 h2'), meta: t('#sum-1 .sum-meta'), tables: q('#sum-1 .sum-table'),
+      keys: q('#sum-1 .sum-box.key'), traps: q('#sum-1 .sum-box.trap'), prev: t('.sum-prev'), next: t('.sum-next')
+    };
+  });
+  check('il dominio 1 ha peso, tabelle, riquadri e i pulsanti verso i capitoli vicini',
+    ch1.title === 'Dominio 1 — Understanding Business Analysis' && ch1.meta === '20% dell\'esame · 10 domande su 50' &&
+    ch1.tables >= 3 && ch1.keys >= 1 && ch1.traps >= 1 &&
+    ch1.prev === '← Come è fatto l\'esame' && ch1.next === '2 · Mindset for Effective Business Analysis →', JSON.stringify(ch1));
+  await page.click('.sum-next');
+  await page.waitForSelector('#sum-2');
+  check('il pulsante in fondo apre il capitolo successivo', /^Dominio 2 — /.test(await text(page, '#sum-2 h2')));
+
+  await page.click('[data-lang="en"]');
+  await page.waitForFunction(function () { const h = document.querySelector('#sum-2 h2'); return !!h && h.textContent.indexOf('Domain 2 — ') === 0; });
+  check('EN mostra lo stesso capitolo in inglese, e la scelta si ricorda',
+    (await page.getAttribute('[data-lang="en"]', 'aria-pressed')) === 'true' &&
+    (await page.evaluate(function () { return localStorage.getItem('ecba.summaryLang'); })) === '"en"');
+  const docx = await page.getAttribute('#sum-docx', 'href');
+  const docxOk = await page.evaluate(function () {
+    return Promise.all(['docs/summaries/ECBA%20-%20Riassunti%20di%20studio.docx', 'docs/summaries/ECBA%20-%20Study%20Summaries.docx'].map(function (u) {
+      return fetch(u).then(function (r) { return r.ok; });
+    }));
+  });
+  check('il link Word punta al documento della lingua scelta, e i due documenti esistono',
+    docx === 'docs/summaries/ECBA%20-%20Study%20Summaries.docx' && docxOk.every(Boolean), docx);
+
+  await page.click('#btn-back');
+  check('indietro torna alla home', await page.isVisible('[data-mode="weak"]'));
+  await page.click('[data-mode="weak"]');
+  await page.waitForSelector('#sum-review');
+  check('i punti deboli si riaprono nella lingua scelta', (await text(page, '#sum-review h2')) === 'Weak spots');
+  await page.click('[data-lang="it"]');
+  await context.close();
+}
+
 async function scenarioOffline() {
   console.log('\n=== Uso offline ===');
   const { context, page } = await newPage();
@@ -531,6 +601,12 @@ async function scenarioOffline() {
     return Array.from(document.fonts).filter(function (f) { return f.family.replace(/["']/g, '') === 'ECBA Map Inter' && f.status === 'loaded'; }).length;
   });
   check('… e la mappa concettuale si apre, con i suoi font', offlineFaces === 4 && (await mapDrift(page)).out.length === 0, offlineFaces);
+  await goHome(page);
+  await page.click('[data-mode="weak"]');
+  await page.waitForSelector('#sum-review');
+  await page.click('#sum-review .sum-see a[data-goto="A"]');
+  await page.waitForSelector('#sum-A');
+  check('… e si aprono i punti deboli e i riassunti', (await text(page, '#sum-A h2')).indexOf('Appendice A') === 0);
   await context.close();
 }
 
@@ -545,6 +621,29 @@ async function scenarioPhone() {
   check('la domanda non scorre in orizzontale', (await overflow()) <= 0, await overflow());
   await page.click('#btn-grid');
   check('la panoramica non scorre in orizzontale', (await overflow()) <= 0, await overflow());
+
+  await goHome(page);
+  await page.click('[data-mode="summaries"]');
+  await page.click('.sum-entry[data-goto="intro"]');
+  await page.waitForSelector('#sum-intro');
+  const tablesFit = async function () {
+    return page.evaluate(function () {
+      return Array.prototype.filter.call(document.querySelectorAll('.sum-table'), function (t) { return t.scrollWidth > t.clientWidth; }).length;
+    });
+  };
+  check('la tabella dei domini entra nello schermo', (await tablesFit()) === 0 && (await overflow()) <= 0, await tablesFit());
+  await page.click('#sum-index');
+  await page.click('.sum-entry[data-goto="1"]');
+  await page.waitForSelector('#sum-1');
+  const rowDisplay = await page.evaluate(function () { return getComputedStyle(document.querySelector('#sum-1 .sum-table.stack tr')).display; });
+  check('le tabelle con celle lunghe diventano schede e la pagina non scorre in orizzontale',
+    rowDisplay === 'block' && (await tablesFit()) === 0 && (await overflow()) <= 0, rowDisplay);
+  const stuck = await page.evaluate(function () {
+    window.scrollTo(0, 1500);
+    return Math.round(document.querySelector('#sum-toolbar').getBoundingClientRect().top) ===
+      Math.round(document.querySelector('#topbar').getBoundingClientRect().bottom);
+  });
+  check('leggendo, lingua e indice restano sotto la barra', stuck);
 
   await goHome(page);
   await openMap(page);
@@ -595,6 +694,7 @@ async function scenarioPhone() {
     await scenarioReviewResetTopics();
     await scenarioTimer();
     await scenarioConceptMap();
+    await scenarioSummaries();
     await scenarioOffline();
     await scenarioPhone();
   } catch (e) {

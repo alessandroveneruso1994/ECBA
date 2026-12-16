@@ -10,6 +10,7 @@ window.Storage = (function () {
   var KEY_MISSED = 'ecba.missed';
   var KEY_THEME = 'ecba.theme';
   var KEY_MAP_LANG = 'ecba.mapLang';
+  var KEY_SUMMARY_LANG = 'ecba.summaryLang';
 
   function read(key, fallback) {
     try {
@@ -127,6 +128,10 @@ window.Storage = (function () {
     // Lingua scelta per la mappa concettuale: una preferenza, come il tema,
     // quindi l'azzeramento dei risultati non la tocca.
     mapLang: function () { return read(KEY_MAP_LANG, null); },
-    setMapLang: function (lang) { write(KEY_MAP_LANG, lang); }
+    setMapLang: function (lang) { write(KEY_MAP_LANG, lang); },
+
+    // Lingua scelta per i riassunti, separata da quella della mappa.
+    summaryLang: function () { return read(KEY_SUMMARY_LANG, null); },
+    setSummaryLang: function (lang) { write(KEY_SUMMARY_LANG, lang); }
   };
 })();

@@ -257,6 +257,11 @@ section('3. Cluster');
   rule('simulazione: ogni dominio ha almeno il doppio di punti distinti rispetto alle domande pescate', simHeavy);
 })();
 
+// IIBA non pubblica il question bank: nessuna spiegazione, e nessun testo di
+// ripasso, può dire che cosa l'esame chiede "spesso". Le uniche evidenze sono le
+// dieci sample question.
+const EXAM_CLAIM = /(l'esame (usa|testa|sfrutta|ama|ripropone|accosta|verifica|mette|presenta|chiede)|materia d'esame|all'esame|d'esame ricorrente|più testat|domanda d'esame|frequent[ei] (dell'|all')esame|quasi sempre)/i;
+
 // ---------------------------------------------------------------------------
 section('4. Lingua e regole di scrittura');
 // ---------------------------------------------------------------------------
@@ -283,9 +288,7 @@ section('4. Lingua e regole di scrittura');
   rule('spiegazioni in italiano', notItalian);
   rule('domande e opzioni in inglese', notEnglish);
 
-  // IIBA non pubblica il question bank: nessuna spiegazione può dire che cosa
-  // l'esame chiede "spesso". Le uniche evidenze sono le dieci sample question.
-  const claim = /(l'esame (usa|testa|sfrutta|ama|ripropone|accosta|verifica|mette|presenta|chiede)|materia d'esame|all'esame|d'esame ricorrente|più testat|domanda d'esame|frequent[ei] (dell'|all')esame|quasi sempre)/i;
+  const claim = EXAM_CLAIM;
   rule('nessuna affermazione su ciò che l\'esame chiede di frequente',
     ALL.filter(function (q) { return claim.test(q.explanation); }).map(function (q) { return q.id; }));
 
@@ -664,7 +667,58 @@ section('11. Mappa concettuale nell\'app');
 })();
 
 // ---------------------------------------------------------------------------
-section('12. File dell\'app offline');
+section('12. Riassunti e punti deboli nell\'app');
+
+(function () {
+  // La versione per l'app viene da docs/summaries/src/build-app.js, con gli
+  // stessi testi dei documenti Word: se un riassunto cambia e lo script non
+  // viene rilanciato, l'app mostrerebbe la versione vecchia.
+  const build = require(path.join(ROOT, 'docs/summaries/src/build-app.js'));
+  build.LANGS.forEach(function (lang) {
+    const file = path.join(ROOT, 'data/summaries', lang + '.html');
+    const onDisk = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    check('data/summaries/' + lang + '.html è aggiornato rispetto ai sorgenti (node docs/summaries/src/build-app.js)',
+      onDisk === build.render(lang), onDisk === null ? 'manca' : undefined);
+  });
+
+  const it = build.chapters('it').list;
+  const en = build.chapters('en').list;
+  const ids = it.map(function (c) { return c.id; }).join(' ');
+  check('l\'app mostra i punti deboli, l\'introduzione, i nove domini e le due appendici',
+    ids === 'review intro 1 2 3 4 5 6 7 8 9 A B', ids);
+
+  // Le due lingue vanno di pari passo: stessi capitoli e, in ciascuno, gli
+  // stessi blocchi, con lo stesso numero di voci e di righe.
+  const shape = function (ch) {
+    return ch.id + ':' + ch.blocks.map(function (b) {
+      if (b.t === 'ul') return 'ul' + b.v.length;
+      if (b.t === 'table') return 'table' + b.rows.length + 'x' + b.rows[0].length;
+      if (b.t === 'see') return 'see[' + b.v.join(',') + ']';
+      return b.t;
+    }).join(',');
+  };
+  rule('riassunti e punti deboli hanno la stessa struttura in italiano e in inglese',
+    it.map(function (ch, i) { return en[i] && shape(ch) === shape(en[i]) ? null : ch.id; }).filter(Boolean)
+      .concat(it.length === en.length ? [] : ['numero di capitoli']));
+
+  // I punti deboli sono un testo di ripasso: valgono le regole delle spiegazioni.
+  const texts = function (ch) {
+    return ch.blocks.reduce(function (acc, b) {
+      if (b.t === 'ul') return acc.concat(b.v);
+      if (b.t === 'table') return acc.concat(b.rows.reduce(function (a, r) { return a.concat(r); }, []));
+      return b.t === 'see' ? acc : acc.concat([b.v]);
+    }, []);
+  };
+  rule('i punti deboli non dicono che cosa l\'esame chiede di frequente',
+    texts(it[0]).filter(function (t) { return EXAM_CLAIM.test(t); }));
+
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  rule('il service worker mette in cache i riassunti nelle due lingue',
+    build.LANGS.filter(function (l) { return sw.indexOf("'./data/summaries/" + l + ".html'") === -1; }));
+})();
+
+// ---------------------------------------------------------------------------
+section('13. File dell\'app offline');
 
 (function () {
   // Ogni script e foglio di stile della pagina deve stare nella cache del service

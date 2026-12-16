@@ -60,6 +60,19 @@
     </div>
 
     <div class="mode-grid">
+      <button class="mode-card" data-mode="weak">
+        <span class="mode-icon">✱</span>
+        <strong>Punti deboli</strong>
+        <span class="muted small">I sei temi in cui sono caduti gli errori della simulazione ufficiale, con le distinzioni da avere chiare. In italiano e in inglese.</span>
+      </button>
+      <button class="mode-card" data-mode="summaries">
+        <span class="mode-icon">§</span>
+        <strong>Riassunti di studio</strong>
+        <span class="muted small">I nove domini, le 20 tecniche e le 29 competenze, con gli stessi testi dei documenti Word. In italiano e in inglese.</span>
+      </button>
+    </div>
+
+    <div class="mode-grid">
       <button class="mode-card" data-mode="techniques">
         <span class="mode-icon">⚒</span>
         <strong>Le 20 tecniche</strong>
@@ -270,6 +283,22 @@
     </div>
     <p class="map-status" id="map-status" hidden></p>
     <p class="map-hint" id="map-hint" aria-hidden="true"></p>
+  </section>
+</template>
+
+<!-- ===================== RIASSUNTI ===================== -->
+<template id="tpl-summaries">
+  <section class="sum-view">
+    <div class="sum-toolbar" id="sum-toolbar">
+      <div class="seg" role="group" aria-label="Lingua dei riassunti">
+        <button class="seg-btn" data-lang="it" aria-pressed="false" aria-label="Riassunti in italiano">IT</button>
+        <button class="seg-btn" data-lang="en" aria-pressed="false" aria-label="Riassunti in inglese">EN</button>
+      </div>
+      <button class="seg-link" id="sum-index" type="button" hidden>Indice</button>
+      <a class="seg-link" id="sum-docx" target="_blank" rel="noopener">Word</a>
+    </div>
+    <p class="sum-status" id="sum-status" hidden></p>
+    <div class="sum-body" id="sum-body"></div>
   </section>
 </template>
 

@@ -12,6 +12,8 @@ Funziona offline e si installa sulla home screen come un'app.
 |---|---|
 | **Simulazione d'esame** | 50 domande in 75 minuti, distribuite secondo i pesi ufficiali dei nove domini e scritte nello stile di una simulazione ufficiale IIBA. Nessun feedback fino alla consegna, navigazione avanti/indietro e flag "segnala per revisione", come nell'esame reale. |
 | **Esercizio per dominio** | Una scheda per ciascuno dei nove domini: tocchi quella che ti interessa e ti alleni solo su quel dominio, senza timer, con la spiegazione subito dopo ogni risposta. Ogni scheda mostra la tua percentuale storica su quel dominio. |
+| **Punti deboli** | Il ripasso dei sei temi in cui sono caduti gli errori della prima simulazione ufficiale: riconoscere il task dallo scopo, KPI e indicatori, BACCM negli scenari, approcci, mindset e modelli di erogazione, dettagli delle tecniche. Per ogni tema le distinzioni da avere chiare e i link al capitolo dei riassunti dove approfondire. In italiano o in inglese. |
+| **Riassunti di studio** | Gli stessi testi dei documenti Word, un capitolo alla volta: introduzione all'esame, nove domini, 20 tecniche e 29 competenze. Indice, lingua italiana o inglese, link al documento Word; sul telefono le tabelle diventano schede. Funzionano anche offline. |
 | **Le 20 tecniche** | Il capitolo 10 del BABOK. Test da 10 domande su tutto il capitolo, oppure drill su una singola tecnica (cinque domande ciascuna). |
 | **Le 29 competenze** | Il capitolo 9 del BABOK. Test da 10 domande, per gruppo di competenze o per singola competenza. |
 | **Ripasso errori** | Ripropone solo le domande sbagliate o segnalate, le più sbagliate per prime. Attinge da tutte le sezioni. |
@@ -129,6 +131,10 @@ verificare il punteggio, la ripresa delle sessioni, il ripasso, l'azzeramento, i
 l'uso offline e la resa su telefono. Sulla mappa concettuale controlla anche che ogni
 riquadro abbia l'altezza misurata quando la mappa è stata generata, cioè che il testo
 vada a capo negli stessi punti, oltre a zoom, pizzico, lingua e uso offline.
+Per i riassunti il validatore rigenera in memoria la versione per l'app e la confronta
+con quella in `data/summaries/`, e controlla che italiano e inglese abbiano gli stessi
+capitoli e blocchi; i test nel browser ne provano indice, lingua, link fra capitoli,
+tabelle su telefono e uso offline.
 
 ## Struttura del progetto
 
@@ -143,10 +149,11 @@ data/exam-questions.js     pool della simulazione d'esame, nello stile della sim
 data/questions.js          pool dell'esercizio per dominio
 data/topics.js             pool delle sezioni tecniche e competenze, per riferimento BABOK
 data/concept-map/          mappa concettuale per l'app, generata da docs/concept-map/src/build.js
+data/summaries/            riassunti e punti deboli per l'app, generati da docs/summaries/src/build-app.js
 sw.js                      service worker: prima la rete, la cache quando si è offline
 tests/validate-data.js     controlli sui dati e sul motore
 tests/e2e.js               test nel browser
-docs/summaries/            riassunti di studio in Word, in italiano e in inglese
+docs/summaries/            riassunti di studio in Word, in italiano e in inglese, e i loro sorgenti
 docs/concept-map/          mappa concettuale in PDF (nomi e relazioni), in italiano e in inglese
 ```
 

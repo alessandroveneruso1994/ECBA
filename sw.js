@@ -11,7 +11,7 @@
  * Le icone restano cache-first: non cambiano mai e non vale la pena
  * rifetcharle a ogni avvio.
  */
-var CACHE = 'ecba-trainer-v7';
+var CACHE = 'ecba-trainer-v8';
 // Oltre questo tempo una rete lenta lascia il posto alla copia in cache.
 var NETWORK_TIMEOUT = 3000;
 
@@ -36,6 +36,10 @@ var ASSETS = [
   './data/concept-map/fonts/inter-600.woff2',
   './data/concept-map/fonts/inter-700.woff2',
   './data/concept-map/fonts/inter-800.woff2',
+  // I riassunti di studio, con il capitolo dei punti deboli. I documenti Word,
+  // come i PDF della mappa, entrano in cache solo quando si aprono.
+  './data/summaries/it.html',
+  './data/summaries/en.html',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

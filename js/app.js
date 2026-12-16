@@ -123,6 +123,7 @@
     view.innerHTML = '';
     view.className = '';
     mapView = null;
+    sumView = null;
     view.appendChild(node);
     topbarTitle.textContent = title;
     btnBack.hidden = !showBack;
@@ -244,6 +245,8 @@
         else if (mode === 'techniques' || mode === 'competencies') showTopic(mode);
         else if (mode === 'review') startReview();
         else if (mode === 'map') showConceptMap();
+        else if (mode === 'summaries') showSummaries(null);
+        else if (mode === 'weak') showSummaries('review');
         else showBlueprint();
       });
     });
@@ -1220,6 +1223,167 @@
     else return;
     e.preventDefault();
   });
+
+  // ------------------------------------------------------------- riassunti
+
+  /**
+   * I riassunti arrivano già impaginati da docs/summaries/src/build-app.js: una
+   * pagina HTML per lingua in data/summaries, con gli stessi testi dei documenti
+   * Word e, in testa, il capitolo "Punti deboli". Qui si mostrano un capitolo
+   * alla volta, con l'indice, la lingua e il documento Word sempre a portata.
+   */
+  var SUM_FILES = {
+    it: { html: 'data/summaries/it.html', docx: 'docs/summaries/ECBA%20-%20Riassunti%20di%20studio.docx' },
+    en: { html: 'data/summaries/en.html', docx: 'docs/summaries/ECBA%20-%20Study%20Summaries.docx' }
+  };
+  var sumChapters = {};   // capitoli già scaricati, per lingua
+  var sumView = null;     // stato della vista aperta
+
+  function loadSummaries(lang) {
+    if (sumChapters[lang]) return Promise.resolve(sumChapters[lang]);
+    return fetch(SUM_FILES[lang].html).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (html) {
+      var box = document.createElement('div');
+      box.innerHTML = html;
+      var list = Array.prototype.slice.call(box.querySelectorAll('.sum-chapter'));
+      if (!list.length) throw new Error('nessun capitolo');
+      sumChapters[lang] = list;
+      return list;
+    });
+  }
+
+  /** Apre i riassunti sull'indice, oppure su un capitolo ("review" sono i punti deboli). */
+  function showSummaries(chapter) {
+    render(tpl('summaries'), chapter === 'review' ? 'Punti deboli' : 'Riassunti', true);
+    var root = view.querySelector('.sum-view');
+    var st = sumView = {
+      root: root,
+      body: root.querySelector('#sum-body'),
+      lang: Storage.summaryLang() === 'en' ? 'en' : 'it',
+      chapter: chapter,
+      chapters: null
+    };
+    placeSummaryToolbar();
+    root.querySelectorAll('[data-lang]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('data-lang') !== st.lang) openSummaryLang(st, b.getAttribute('data-lang'));
+      });
+    });
+    root.querySelector('#sum-index').addEventListener('click', function () { showSummaryChapter(st, null); });
+    // Indice, link «approfondisci» e pulsanti in fondo al capitolo portano tutti a un capitolo.
+    st.body.addEventListener('click', function (e) {
+      var link = e.target.closest('[data-goto]');
+      if (!link) return;
+      e.preventDefault();
+      showSummaryChapter(st, link.getAttribute('data-goto'));
+    });
+    openSummaryLang(st, st.lang);
+  }
+
+  /** La barra con lingua e indice resta visibile sotto quella dell'app mentre si legge. */
+  function placeSummaryToolbar() {
+    if (!sumView) return;
+    sumView.root.querySelector('#sum-toolbar').style.top =
+      Math.round(document.getElementById('topbar').getBoundingClientRect().height) + 'px';
+  }
+
+  function setSummaryStatus(st, text) {
+    var el = st.root.querySelector('#sum-status');
+    el.textContent = text;
+    el.hidden = !text;
+  }
+
+  function openSummaryLang(st, lang) {
+    // Le due lingue hanno gli stessi blocchi: cambiando lingua si resta più o
+    // meno nello stesso punto del capitolo.
+    var room = document.documentElement.scrollHeight - window.innerHeight;
+    var ratio = room > 0 ? window.scrollY / room : 0;
+    st.lang = lang;
+    Storage.setSummaryLang(lang);
+    st.root.querySelectorAll('[data-lang]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang));
+    });
+    st.root.querySelector('#sum-docx').href = SUM_FILES[lang].docx;
+    if (!st.chapters) setSummaryStatus(st, 'Caricamento dei riassunti…');
+    loadSummaries(lang).then(function (list) {
+      if (sumView !== st || st.lang !== lang) return;   // nel frattempo l'utente ha cambiato vista o lingua
+      st.chapters = list;
+      setSummaryStatus(st, '');
+      paintSummary(st);
+      window.scrollTo(0, Math.round(ratio * Math.max(0, document.documentElement.scrollHeight - window.innerHeight)));
+    }).catch(function () {
+      if (sumView !== st || st.lang !== lang) return;
+      setSummaryStatus(st, 'Non riesco a caricare i riassunti. Controlla la connessione e riprova.');
+    });
+  }
+
+  function showSummaryChapter(st, id) {
+    st.chapter = id;
+    paintSummary(st);
+    window.scrollTo(0, 0);
+  }
+
+  function paintSummary(st) {
+    if (!st.chapters) return;
+    var list = st.chapters;
+    var at = -1;
+    list.forEach(function (ch, i) { if (ch.getAttribute('data-chapter') === st.chapter) at = i; });
+    if (at === -1) st.chapter = null;
+    st.root.querySelector('#sum-index').hidden = at === -1;
+    topbarTitle.textContent = st.chapter === 'review' ? 'Punti deboli' : 'Riassunti';
+    st.body.innerHTML = '';
+    if (at === -1) {
+      st.body.appendChild(summaryIndex(list));
+      return;
+    }
+    st.body.appendChild(list[at].cloneNode(true));
+    st.body.appendChild(summaryPager(list[at - 1], list[at + 1]));
+  }
+
+  function summaryIndex(list) {
+    var nav = document.createElement('nav');
+    nav.className = 'sum-index';
+    nav.setAttribute('aria-label', 'Capitoli');
+    list.forEach(function (ch) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sum-entry' + (ch.getAttribute('data-chapter') === 'review' ? ' highlight' : '');
+      b.setAttribute('data-goto', ch.getAttribute('data-chapter'));
+      var title = document.createElement('strong');
+      title.textContent = ch.getAttribute('data-label');
+      b.appendChild(title);
+      if (ch.getAttribute('data-meta')) {
+        var meta = document.createElement('span');
+        meta.className = 'muted small';
+        meta.textContent = ch.getAttribute('data-meta');
+        b.appendChild(meta);
+      }
+      nav.appendChild(b);
+    });
+    return nav;
+  }
+
+  function summaryPager(prev, next) {
+    var nav = document.createElement('nav');
+    nav.className = 'sum-pager';
+    nav.setAttribute('aria-label', 'Altri capitoli');
+    function link(ch, text, cls) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ghost ' + cls;
+      b.setAttribute('data-goto', ch ? ch.getAttribute('data-chapter') : 'index');
+      b.textContent = text;
+      return b;
+    }
+    if (prev) nav.appendChild(link(prev, '← ' + prev.getAttribute('data-label'), 'sum-prev'));
+    nav.appendChild(link(null, 'Indice', 'sum-to-index'));
+    if (next) nav.appendChild(link(next, next.getAttribute('data-label') + ' →', 'sum-next'));
+    return nav;
+  }
+
+  window.addEventListener('resize', placeSummaryToolbar);
 
   // ------------------------------------------------------------ navigazione
 
