@@ -156,7 +156,7 @@ window.ECBA_EXAM_QUESTIONS = [
     source: "BABOK Guide, 5 (Core Concept Model)",
     stem: "How does a business analysis professional apply the Change concept of the BACCM when managing the requirements life cycle?",
     options: [
-      { id: "A", text: "Evaluate how proposed changes to requirements and designs are handled" },
+      { id: "A", text: "Manage how proposed changes to requirements and designs are evaluated" },
       { id: "B", text: "Maintain requirements so they can be reused on later initiatives" },
       { id: "C", text: "Trace requirements and designs to the solution components" },
       { id: "D", text: "Keep stakeholders' agreement and approval of requirements current" }
@@ -506,7 +506,7 @@ window.ECBA_EXAM_QUESTIONS = [
   {
     id: "S2-13", domain: 2, activity: "2.4", style: "applied",
     source: "The Business Analysis Standard, 3.4 · BABOK Guide, 9.5.2",
-    stem: "Two teams disagree on which option to pursue. You build consensus around the option that best serves the shared objective and guide both teams toward the desired value. Which foundational competency is this?",
+    stem: "Two teams favor different options. You recommend the one that best serves the shared objective, build consensus around it, and guide both teams toward the desired value. Which foundational competency does this BEST demonstrate?",
     options: [
       { id: "A", text: "Leadership and influencing" },
       { id: "B", text: "Facilitation" },
@@ -514,7 +514,7 @@ window.ECBA_EXAM_QUESTIONS = [
       { id: "D", text: "Negotiation and conflict resolution" }
     ],
     answer: "A",
-    explanation: "Costruire consenso, raccomandare soluzioni e guidare gli stakeholder verso il valore desiderato è la definizione che lo Standard dà di Leadership and Influencing. Negotiation and conflict resolution è una underlying competency del capitolo 9, non una delle cinque fondazionali; facilitation e problem solving hanno altri scopi."
+    explanation: "Costruire consenso, raccomandare soluzioni e guidare gli stakeholder verso il valore desiderato è la definizione che lo Standard dà di Leadership and Influencing. La Facilitation comprende anche negoziazione e gestione dei conflitti, ma chiede di moderare il confronto restando neutrali, non di guidare il gruppo verso una soluzione; Negotiation and Conflict Resolution è una underlying competency del capitolo 9, non una delle cinque fondazionali; il problem solving punta alla causa radice dei problemi."
   },
 
   {
@@ -568,7 +568,7 @@ window.ECBA_EXAM_QUESTIONS = [
   {
     id: "S3-02", domain: 3, activity: "3.1", style: "knowledge",
     source: "The Business Analysis Standard, 3.4 e 4.1",
-    stem: "Which IIBA resource describes how competencies can be applied when performing business analysis tasks?",
+    stem: "Which IIBA resource does The Business Analysis Standard point to for developing business analysis competencies?",
     options: [
       { id: "A", text: "The Business Analysis Competency Model" },
       { id: "B", text: "The ECBA Exam Blueprint" },
@@ -576,7 +576,7 @@ window.ECBA_EXAM_QUESTIONS = [
       { id: "D", text: "The Guide to Business Data Analytics" }
     ],
     answer: "A",
-    explanation: "Lo Standard indica il Business Analysis Competency Model come riferimento per sviluppare le competenze e per capire come applicarle nell'esecuzione dei task. L'Exam Blueprint descrive l'esame; l'Agile Extension e la guida sulla Business Data Analytics trattano altri temi."
+    explanation: "Lo Standard indica il Business Analysis Competency Model come riferimento per sviluppare le competenze di business analysis, qualunque sia il ruolo ricoperto. L'Exam Blueprint descrive l'esame; l'Agile Extension e la guida sulla Business Data Analytics trattano altri temi."
   },
 
   // 3.2 Approaches to Business Analysis Work and Techniques
@@ -837,7 +837,7 @@ window.ECBA_EXAM_QUESTIONS = [
 
   {
     id: "S4-09", domain: 4, activity: "4.4", style: "applied",
-    source: "Syllabus Map 4.4 · BABOK Guide, 5.1",
+    source: "Syllabus Map 4.4 · BABOK Guide, 8.5",
     stem: "You notice that a monthly report requires copying the same figures into two spreadsheets. Your team lead encourages small improvements within the existing guidelines. What is the BEST way to proceed?",
     options: [
       { id: "A", text: "Propose removing the duplicate step and help implement it" },
@@ -1408,7 +1408,7 @@ window.ECBA_EXAM_QUESTIONS = [
       { id: "D", text: "A regulatory limitation, due to external rules" }
     ],
     answer: "A",
-    explanation: "Un componente lento che rallenta l'intera soluzione è un fattore interno: lo esamina Assess Solution Limitations (8.3), perché le dipendenze interne possono limitare la prestazione del tutto a quella del componente meno efficace. Cultura, formazione e norme esterne rientrerebbero invece in Assess Enterprise Limitations (8.4)."
+    explanation: "Un componente lento che rallenta l'intera soluzione è un fattore interno: lo esamina Assess Solution Limitations (8.3), perché le dipendenze interne possono limitare la prestazione del tutto a quella del componente meno efficace. Cultura e formazione sono invece fattori esterni alla soluzione, che esamina Assess Enterprise Limitations (8.4); una norma esterna non spiegherebbe il rallentamento di un componente."
   },
 
   {
